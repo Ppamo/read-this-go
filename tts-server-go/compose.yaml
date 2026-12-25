@@ -3,7 +3,7 @@ name: tts-server-go
 services:
   tts:
     build: .
-    image: tts-server-go:0.1.0
+    image: tts-server-go:0.2.0
     container_name: tts-server-go
     restart: unless-stopped
     ports:

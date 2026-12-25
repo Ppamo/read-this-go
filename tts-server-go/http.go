@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	_ "embed"
 	"encoding/json"
 	"log"
 	"net/http"
@@ -10,6 +11,11 @@ import (
 )
 
 const maxBody = 1 << 20
+
+// testPage lets a person try the voices from a browser.
+//
+//go:embed index.html
+var testPage []byte
 
 type synthesizer interface {
 	info() voiceInfo
@@ -33,6 +39,10 @@ func newHandler[V synthesizer](voices []V) http.Handler {
 	turn := make(chan struct{}, 1)
 
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Write(testPage)
+	})
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]string{"status": "healthy"})
 	})

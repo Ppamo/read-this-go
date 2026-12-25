@@ -19,10 +19,15 @@ docker compose up -d --build --wait
 
 The build also runs the Go tests, which need the libraries and voices inside the image.
 
+### Test page
+
+Open `http://monet.ppamo:5002` in a browser to try the voices: write a text, choose a voice and speed, or compare all voices with the same text.
+
 ### API
 
 | Request | Response |
 |---|---|
+| `GET /` | Test page |
 | `GET /voices` | JSON list of voices: `id`, `name`, `language`, `language_name`, `country`, `quality` |
 | `POST /synthesize` | WAV audio. JSON body: `text`, `voice` (an `id`), and optional `length_scale` (1 is normal, 0.5 is twice as fast) |
 | `GET /health` | 200 once every voice is loaded |

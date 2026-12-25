@@ -75,6 +75,8 @@ func TestHTTP(t *testing.T) {
 		status             int
 		contains           string
 	}{
+		{"GET", "/", "", http.StatusOK, "<title>TTS voice test"},
+		{"GET", "/other", "", http.StatusNotFound, ""},
 		{"GET", "/health", "", http.StatusOK, "healthy"},
 		{"GET", "/voices", "", http.StatusOK, `[{"id":"fake"`},
 		{"POST", "/synthesize", `{"text":"hi","voice":"fake"}`, http.StatusOK, "hi"},

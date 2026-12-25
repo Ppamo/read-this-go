@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>TTS voice test</title>
+<style>
+  :root { color-scheme: light dark; --line: light-dark(#ccc, #555); }
+  * { box-sizing: border-box; }
+  body { max-width: 720px; margin: 0 auto; padding: 16px; font: 16px/1.5 system-ui, sans-serif; }
+  form, #results { display: grid; gap: 12px; }
+  textarea { width: 100%; font: inherit; padding: 8px; resize: vertical; }
+  button, select { font: inherit; min-height: 38px; padding: 4px 12px; }
+  .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+  #status { min-height: 1.5em; margin: 8px 0; }
+  .error { color: light-dark(#b00020, #ff8a8a); }
+  article { border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
+  article p { margin: 0 0 8px; overflow-wrap: anywhere; }
+  small { display: block; }
+  audio { width: 100%; }
+</style>
+</head>
+<body>
+<h1>TTS voice test</h1>
+<form id="form">
+  <label for="text">Text</label>
+  <textarea id="text" rows="5" required placeholder="Write something to hear it."></textarea>
+  <div class="row">
+    <label>Voice <select id="voice"></select></label>
+    <label>Speed
+      <input id="speed" type="range" min="0.5" max="2" step="0.05" value="1">
+      <output id="speed-value">1×</output>
+    </label>
+  </div>
+  <div class="row">
+    <button id="one">Synthesize</button>
+    <button id="all" type="button">Compare all voices</button>
+  </div>
+</form>
+<p id="status" role="status"></p>
+<div id="results"></div>
+
+<script type="module">
+const $ = (id) => document.getElementById(id);
+let voices = [];
+
+function setStatus(message, isError = false) {
+  $("status").textContent = message;
+  $("status").classList.toggle("error", isError);
+}
+
+function setBusy(busy) {
+  $("one").disabled = $("all").disabled = busy;
+}
+
+async function request(path, options) {
+  const response = await fetch(path, options);
+  if (!response.ok) throw new Error((await response.text()).trim());
+  return response;
+}
+
+const label = (voice) => `${voice.language_name}, ${voice.country}: ${voice.name} (${voice.quality})`;
+
+async function synthesize(voice, text, speed) {
+  const start = performance.now();
+  const response = await request("synthesize", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text, voice: voice.id, length_scale: 1 / speed }),
+  });
+  const audio = await response.blob();
+  return { voice, text, speed, audio, seconds: (performance.now() - start) / 1000 };
+}
+
+function addResult({ voice, text, speed, audio, seconds }, autoplay) {
+  const article = document.createElement("article");
+  const title = document.createElement("strong");
+  title.textContent = label(voice);
+  const details = document.createElement("small");
+  details.textContent = `Speed ${speed}×, generated in ${seconds.toFixed(2)} s`;
+  const quote = document.createElement("p");
+  quote.textContent = text.length > 200 ? `${text.slice(0, 200)}…` : text;
+  const player = document.createElement("audio");
+  player.controls = true;
+  player.autoplay = autoplay;
+  player.onloadedmetadata = () => {
+    details.textContent += `, ${player.duration.toFixed(1)} s of audio`;
+  };
+  // Play one result at a time.
+  player.onplay = () => document.querySelectorAll("audio").forEach((other) => {
+    if (other !== player) other.pause();
+  });
+  player.src = URL.createObjectURL(audio);
+  article.append(title, details, quote, player);
+  $("results").prepend(article);
+}
+
+async function run(selected) {
+  const text = $("text").value.trim();
+  const speed = Number($("speed").value);
+  if (!text) return $("form").reportValidity();
+  setBusy(true);
+  try {
+    for (const voice of selected) {
+      setStatus(`Generating with ${voice.name}…`);
+      addResult(await synthesize(voice, text, speed), selected.length === 1);
+    }
+    setStatus("");
+  } catch (error) {
+    setStatus(`Synthesis failed: ${error.message}`, true);
+  } finally {
+    setBusy(false);
+  }
+}
+
+$("speed").oninput = () => ($("speed-value").textContent = `${$("speed").value}×`);
+$("form").onsubmit = (event) => {
+  event.preventDefault();
+  run(voices.filter(({ id }) => id === $("voice").value));
+};
+$("all").onclick = () => run(voices);
+
+setBusy(true);
+try {
+  voices = await (await request("voices")).json();
+  $("voice").append(...voices.map((voice) => new Option(label(voice), voice.id)));
+  setBusy(false);
+} catch (error) {
+  setStatus(`Cannot load the voices: ${error.message}`, true);
+}
+</script>
+</body>
+</html>
