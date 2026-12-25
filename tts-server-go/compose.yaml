@@ -1,0 +1,23 @@
+name: tts-server-go
+
+services:
+  tts:
+    build: .
+    image: tts-server-go:0.1.0
+    container_name: tts-server-go
+    restart: unless-stopped
+    ports:
+      # Published only on the LAN address of monet.ppamo (set in .env).
+      - "${TTS_BIND_IP:?set TTS_BIND_IP in .env}:5002:5002"
+    mem_limit: 768m
+    cpus: 4  # keep equal to TTS_THREADS
+    environment:
+      TTS_THREADS: "4"
+    read_only: true
+    cap_drop: [ALL]
+    healthcheck:
+      test: ["CMD", "/tts-server", "-healthcheck"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      start_interval: 1s

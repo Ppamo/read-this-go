@@ -25,7 +25,7 @@ export async function synthesize(server, { text, voice, speed }, signal) {
 
 export async function listVoices(server) {
   const response = await request(server, "/voices", { signal: AbortSignal.timeout(5_000) });
-  return Object.keys(await response.json());
+  return response.json();
 }
 
 async function request(server, path, options) {

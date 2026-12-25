@@ -1,11 +1,11 @@
 {
   "manifest_version": 3,
   "name": "Piper Reader",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Reads selected or pasted text aloud using a Piper TTS server on the local network.",
   "minimum_chrome_version": "116",
   "permissions": ["activeTab", "contextMenus", "scripting", "sidePanel", "storage"],
-  "host_permissions": ["http://192.168.1.10/*"],
+  "host_permissions": ["http://monet.ppamo/*"],
   "optional_host_permissions": ["http://*/*", "https://*/*"],
   "background": { "service_worker": "background.js", "type": "module" },
   "side_panel": { "default_path": "panel.html" },

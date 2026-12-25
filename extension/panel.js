@@ -1,14 +1,16 @@
-import { DEFAULT_SERVER, LANGUAGES } from "./config.js";
+import { DEFAULT_SERVER } from "./config.js";
 import { Player } from "./player.js";
 import { splitText } from "./text.js";
-import { hostPattern, listVoices, parseServer, synthesize } from "./tts.js";
+import { hostPattern, parseServer, synthesize } from "./tts.js";
+import { cachedVoices, refreshVoices, voiceLabel } from "./voices.js";
 
 const $ = (id) => document.getElementById(id);
 const STATUS = { idle: "", loading: "Generating speech…", playing: "Reading", paused: "Paused" };
 
 const settings = await chrome.storage.local.get({ server: DEFAULT_SERVER, speed: 1 });
 const { id: windowId } = await chrome.windows.getCurrent();
-let voice = LANGUAGES[0].voice;
+let voices = await cachedVoices();
+let voice; // id of the voice in use
 
 const player = new Player({
   audio: new Audio(),
@@ -16,10 +18,9 @@ const player = new Player({
   onChange: render,
 });
 
-function read(text, lang) {
-  const language = LANGUAGES.find(({ id }) => id === lang);
-  const chunks = splitText(text, lang);
-  voice = language.voice;
+function read(text, voiceId) {
+  voice = voiceId;
+  const chunks = splitText(text, voices.find(({ id }) => id === voiceId)?.language);
   $("chunks").replaceChildren(...chunks.map((chunk, index) => {
     const item = document.createElement("li");
     const button = document.createElement("button");
@@ -59,14 +60,16 @@ function handleRequest(request) {
   lastRequest = request.id;
   chrome.storage.session.remove("request");
   $("text").value = request.text;
-  read(request.text, request.lang);
+  read(request.text, request.voice);
 }
 
-for (const { id, label } of LANGUAGES) {
-  const button = document.createElement("button");
-  button.textContent = label;
-  button.onclick = () => read($("text").value, id);
-  $("languages").append(button);
+function renderVoices() {
+  $("voices").replaceChildren(...voices.map((item) => {
+    const button = document.createElement("button");
+    button.textContent = voiceLabel(item);
+    button.onclick = () => read($("text").value, item.id);
+    return button;
+  }));
 }
 
 $("toggle").onclick = () =>
@@ -98,14 +101,10 @@ $("settings").onsubmit = async (event) => {
     $("server").value = server;
     await chrome.storage.local.set({ server });
     status.textContent = "Testing…";
-    const voices = await listVoices(server);
-    const missing = LANGUAGES.map((language) => language.voice).filter((name) => !voices.includes(name));
-    if (missing.length) {
-      status.textContent = `Connected, but the server lacks: ${missing.join(", ")}.`;
-      return;
-    }
+    voices = await refreshVoices();
+    renderVoices();
     status.className = "";
-    status.textContent = "Saved. The server is ready.";
+    status.textContent = `Saved. Voices available: ${voices.length}.`;
   } catch (error) {
     status.textContent = error instanceof TypeError ? "That is not a valid address." : error.message;
   }
@@ -114,3 +113,13 @@ $("settings").onsubmit = async (event) => {
 chrome.storage.session.onChanged.addListener(({ request }) => handleRequest(request?.newValue));
 handleRequest((await chrome.storage.session.get("request")).request);
 render();
+renderVoices();
+try {
+  voices = await refreshVoices();
+  renderVoices();
+} catch (error) {
+  if (player.status === "idle") {
+    $("status").textContent = error.message;
+    $("status").classList.add("error");
+  }
+}

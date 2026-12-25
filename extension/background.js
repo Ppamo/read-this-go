@@ -1,12 +1,29 @@
-import { LANGUAGES } from "./config.js";
+import { cachedVoices, refreshVoices, voiceLabel } from "./voices.js";
 
 chrome.runtime.onInstalled.addListener(async () => {
-  await chrome.contextMenus.removeAll();
-  for (const { id, label } of LANGUAGES) {
-    chrome.contextMenus.create({ id, title: label, contexts: ["selection"] });
-  }
-  await chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
+  chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
+  await updateMenu();
+  refreshVoices().catch(console.warn);
 });
+
+chrome.runtime.onStartup.addListener(() => refreshVoices().catch(console.warn));
+
+chrome.storage.local.onChanged.addListener(({ voices }) => {
+  if (voices) updateMenu();
+});
+
+// Updates run one after another: overlapping ones would create duplicate items.
+let menuUpdate = Promise.resolve();
+function updateMenu() {
+  menuUpdate = menuUpdate.then(async () => {
+    const voices = await cachedVoices();
+    await chrome.contextMenus.removeAll();
+    for (const voice of voices) {
+      chrome.contextMenus.create({ id: voice.id, title: voiceLabel(voice), contexts: ["selection"] });
+    }
+  });
+  return menuUpdate;
+}
 
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   // Must run before any await: Chrome only allows it during the user's click.
@@ -15,7 +32,7 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   const text = (await readSelection(info, tab)) || info.selectionText;
   // The panel may still be loading, so hand the text over through storage.
   await chrome.storage.session.set({
-    request: { id: crypto.randomUUID(), windowId: tab.windowId, lang: info.menuItemId, text },
+    request: { id: crypto.randomUUID(), windowId: tab.windowId, voice: info.menuItemId, text },
   });
 });
 
