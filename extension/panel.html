@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width">
+    <title>Piper Reader</title>
+    <link rel="stylesheet" href="panel.css">
+    <script type="module" src="panel.js"></script>
+  </head>
+  <body>
+    <label for="text">Text to read</label>
+    <textarea id="text" rows="5" placeholder="Paste text here, or select it on a page and right-click."></textarea>
+    <div id="languages" class="row"></div>
+
+    <div class="row controls">
+      <button id="previous" title="Previous sentence" aria-label="Previous sentence">⏮</button>
+      <button id="toggle" class="wide">Play</button>
+      <button id="next" title="Next sentence" aria-label="Next sentence">⏭</button>
+      <button id="stop">Stop</button>
+      <label>Speed
+        <select id="speed">
+          <option value="0.75">0.75×</option>
+          <option value="1">1×</option>
+          <option value="1.25">1.25×</option>
+          <option value="1.5">1.5×</option>
+          <option value="1.75">1.75×</option>
+          <option value="2">2×</option>
+        </select>
+      </label>
+    </div>
+    <p id="status" role="status"></p>
+    <ol id="chunks"></ol>
+
+    <details>
+      <summary>Settings</summary>
+      <form id="settings">
+        <label for="server">Server address</label>
+        <input id="server" required spellcheck="false" autocomplete="off">
+        <button>Save and test</button>
+        <p id="settings-status" role="status"></p>
+      </form>
+    </details>
+  </body>
+</html>

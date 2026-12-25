@@ -1,0 +1,19 @@
+services:
+  piper:
+    build: .
+    image: piper-tts:0.1.0
+    container_name: piper-tts
+    restart: unless-stopped
+    ports:
+      # Published only on the Mac's LAN address (set in .env).
+      - "${TTS_BIND_IP:?set TTS_BIND_IP in .env}:5002:5000"
+    mem_limit: 768m
+    cpus: 4  # keep equal to TTS_THREADS
+    environment:
+      TTS_THREADS: "4"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,urllib.request as u; os.stat('/tmp/ready'); u.urlopen('http://127.0.0.1:5000/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      start_interval: 1s
