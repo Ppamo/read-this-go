@@ -19,8 +19,6 @@ const (
 	closing = `)]}"'”’»`
 )
 
-var invisible = strings.NewReplacer("\u00AD", "", "\u200B", "", "\u2060", "", "\uFEFF", "", "\r\n", "\n", "\r", "\n")
-
 // abbreviations never end a sentence.
 var abbreviations = map[string]bool{
 	"Sr.": true, "Sra.": true, "Srta.": true, "Dr.": true, "Dra.": true, "Ud.": true, "Uds.": true,
@@ -38,11 +36,11 @@ type chunk struct {
 	endSentence bool // false if the sentence continues in the next chunk
 }
 
-// splitText divides text into sentences, and long sentences into clauses.
+// splitText cleans text and divides it into sentences, and long sentences into clauses.
 func splitText(text string) []chunk {
 	var chunks []chunk
 	sent := 0
-	for _, paragraph := range paragraphs(text) {
+	for _, paragraph := range paragraphs(cleanText(text)) {
 		for _, sentence := range sentences(paragraph) {
 			for len(sentence) > 0 {
 				var head []string
@@ -68,7 +66,7 @@ func isSpoken(r rune) bool { return unicode.IsLetter(r) || unicode.IsNumber(r) }
 func paragraphs(text string) [][]string {
 	var result [][]string
 	afterBlank := true
-	for line := range strings.SplitSeq(invisible.Replace(text), "\n") {
+	for line := range strings.SplitSeq(text, "\n") {
 		words := strings.Fields(line)
 		if len(words) == 0 {
 			afterBlank = true

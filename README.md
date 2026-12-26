@@ -44,7 +44,7 @@ To listen to a text of any length, a client only needs an audio element:
 <audio autoplay src="http://monet.ppamo:5002/speech?voice=es_MX-claude-high&text=Hola"></audio>
 ```
 
-The server splits the text into sentences, and long sentences into clauses, and sends the audio of each as soon as it is ready. Sentences are separated by at least 0.6 s of silence at normal speed (`sentencePause` in `http.go`). It stops generating when the client disconnects, and waits when the client pauses. The text travels in the address, which can have up to about 1 MB. A streamed WAV does not state its length, so use `POST /synthesize` to save a file.
+The server first removes what only makes sense on screen: emojis, list bullets, Markdown marks, footnote numbers, and invisible characters. Web addresses are shortened to the site name. It then splits the text into sentences, and long sentences into clauses, and sends the audio of each as soon as it is ready. Sentences are separated by at least 0.6 s of silence at normal speed (`sentencePause` in `http.go`). It stops generating when the client disconnects, and waits when the client pauses. The text travels in the address, which can have up to about 1 MB. A streamed WAV does not state its length, so use `POST /synthesize` to save a file.
 
 Chunks are synthesized one at a time, because each uses all the CPUs the container is allowed. Simultaneous clients take turns. If you change `cpus` in `compose.yaml`, change `TTS_THREADS` too.
 
