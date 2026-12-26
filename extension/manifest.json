@@ -1,13 +1,22 @@
 {
   "manifest_version": 3,
   "name": "Read-This",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Reads web pages, and selected or pasted text, aloud using a TTS server on the local network.",
   "minimum_chrome_version": "116",
   "permissions": ["activeTab", "contextMenus", "scripting", "sidePanel", "storage"],
   "host_permissions": ["http://monet.ppamo/*"],
   "optional_host_permissions": ["http://*/*", "https://*/*"],
   "background": { "service_worker": "background.js", "type": "module" },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["modes/page-content.js"],
+      "css": ["modes/page-content.css"],
+      "all_frames": true,
+      "run_at": "document_start"
+    }
+  ],
   "side_panel": { "default_path": "panel.html" },
   "action": { "default_title": "Open Read-This" },
   "icons": { "16": "icons/16.png", "48": "icons/48.png", "128": "icons/128.png" }

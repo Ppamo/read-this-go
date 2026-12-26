@@ -17,7 +17,7 @@ Open <http://monet.ppamo:5002> in the browser. If the voice test page does not l
 ## Use
 
 - **Text on a page:** select it, right-click, and choose a voice under **Read This**.
-- **A whole page:** right-click anywhere on it and choose a voice under **Read all in…**. The current paragraph is highlighted. **Next**, in the side panel, skips to the following one.
+- **A page, from a paragraph to the end:** right-click on the paragraph and choose a voice under **Read from here in…**. The current paragraph is highlighted. **Next**, in the side panel, skips to the following one.
 - **Any other text:** click the extension's icon, paste the text, and choose a voice.
 
 **Stop**, or closing the side panel, ends the reading.
@@ -26,6 +26,7 @@ Open <http://monet.ppamo:5002> in the browser. If the voice test page does not l
 
 1. Replace the contents of the folder with the new version.
 2. In `chrome://extensions`, click the reload icon on **Read This**.
+3. Reload the pages that were already open.
 
 ## Problems
 
@@ -34,5 +35,5 @@ Open <http://monet.ppamo:5002> in the browser. If the voice test page does not l
 | "Manifest file is missing" | Choose the folder that contains `manifest.json`, not the one above it. |
 | No voices in the menu | Click the extension's icon to load them again, and check that the test page opens. |
 | "Cannot reach the TTS server" | Check the address under **Settings** in the side panel: `http://monet.ppamo:5002`. |
-| "The browser does not allow reading this page" | Chrome protects some pages, such as its settings and the web store. Copy the text and paste it into the side panel. |
+| "This page cannot be read" | Reload the page. Chrome protects some, such as its settings and the web store: there, copy the text and paste it into the side panel. |
 | Only fails on a Mac | Allow the browser in System Settings > Privacy & Security > Local Network. |

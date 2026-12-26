@@ -1,21 +1,33 @@
-/** Reads a whole page, one paragraph at a time, and highlights the current one. */
+/**
+ * Reads a page from the paragraph that was right-clicked, one paragraph at a
+ * time, and highlights the current one. page-content.js does the work in the page.
+ */
 export const page = {
   id: "page",
-  title: "Read all in",
+  title: "Read from here in",
   contexts: ["page", "selection", "link", "image"],
 
   async request(info, tab) {
-    return { tabId: tab.id };
+    return { tabId: tab.id, frameId: info.frameId ?? 0 };
   },
 
-  async *read({ tabId }) {
-    const port = await connect(tabId);
+  async *read({ tabId, frameId }) {
+    const port = chrome.tabs.connect(tabId, { frameId, name: "read-this-page" });
+    let answered = false;
     const closed = new Promise((_, reject) => {
-      port.onDisconnect.addListener(() => reject(new Error("The page was closed or changed.")));
+      port.onDisconnect.addListener(() => {
+        void chrome.runtime.lastError; // reading it keeps Chrome from logging it
+        reject(new Error(answered
+          ? "The page was closed or changed."
+          : "This page cannot be read. If it was open before the extension was installed or updated, reload it."));
+      });
     });
     closed.catch(() => {}); // it may close while nothing waits for an answer
     let answer;
-    port.onMessage.addListener((segment) => answer(segment));
+    port.onMessage.addListener((segment) => {
+      answered = true;
+      answer(segment);
+    });
 
     try {
       while (true) {
@@ -31,23 +43,3 @@ export const page = {
     }
   },
 };
-
-/** Runs page-content.js in the tab and returns the port that it opens. */
-async function connect(tabId) {
-  let onConnect;
-  const connected = new Promise((resolve) => {
-    onConnect = (port) => {
-      if (port.name === "read-this-page" && port.sender.tab?.id === tabId) resolve(port);
-    };
-  });
-  chrome.runtime.onConnect.addListener(onConnect);
-  try {
-    await chrome.scripting.insertCSS({ target: { tabId }, files: ["modes/page-content.css"] });
-    await chrome.scripting.executeScript({ target: { tabId }, files: ["modes/page-content.js"] });
-    return await connected;
-  } catch {
-    throw new Error("The browser does not allow reading this page.");
-  } finally {
-    chrome.runtime.onConnect.removeListener(onConnect);
-  }
-}

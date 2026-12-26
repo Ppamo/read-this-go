@@ -1,4 +1,5 @@
-// Runs inside the page. Each message from the side panel highlights the next
+// Runs inside every page, where it only remembers the last right click until the
+// side panel connects. Each message from the panel then highlights the next
 // paragraph and answers with its text, or with null after the last one.
 (() => {
   const SKIP = `nav, footer, aside, dialog, button, select, textarea, script, style, noscript, svg,
@@ -7,47 +8,75 @@
   // Unlike a site's header, the header of an article has its title.
   const SITE_HEADER = "header:not(main *, article *, [role=main] *)";
 
-  const paragraphs = findParagraphs(contentRoot());
-  // Highlights ranges instead of elements, so the page itself is not changed.
-  const highlight = new Highlight();
-  CSS.highlights.set("read-this", highlight);
-  let index = 0;
+  // Where the last right click was: the menu does not tell. A range
+  // follows the changes that the page makes afterwards.
+  let clicked = null;
+  // Capturing on the window comes before any listener of the page.
+  addEventListener("contextmenu", ({ target, clientX, clientY }) => {
+    const caret = document.caretRangeFromPoint(clientX, clientY);
+    if (target.contains(caret?.startContainer ?? null)) {
+      clicked = caret;
+    } else {
+      clicked = document.createRange();
+      clicked.setStart(target, 0);
+    }
+  }, true);
 
-  const port = chrome.runtime.connect({ name: "read-this-page" });
-  port.onMessage.addListener(() => port.postMessage(next()));
-  // Also happens when the side panel is closed.
-  port.onDisconnect.addListener(() => {
-    // Another reading of this page may have replaced the highlight.
-    if (CSS.highlights.get("read-this") === highlight) CSS.highlights.delete("read-this");
+  chrome.runtime.onConnect.addListener((port) => {
+    if (port.name !== "read-this-page") return;
+    const paragraphs = paragraphsFromClick();
+    // Highlights ranges instead of elements, so the page itself is not changed.
+    const highlight = new Highlight();
+    CSS.highlights.set("read-this", highlight);
+    let index = 0;
+
+    port.onMessage.addListener(() => port.postMessage(next()));
+    // Also happens when the side panel is closed.
+    port.onDisconnect.addListener(() => {
+      // Another reading of this page may have replaced the highlight.
+      if (CSS.highlights.get("read-this") === highlight) CSS.highlights.delete("read-this");
+    });
+
+    function next() {
+      highlight.clear();
+      while (index < paragraphs.length) {
+        const { range, text } = paragraphs[index++];
+        if (range.collapsed || !range.startContainer.isConnected) continue; // the page removed it
+        highlight.add(range);
+        scrollTo(range);
+        return {
+          text,
+          label: `Paragraph ${index} of ${paragraphs.length}`,
+          hasNext: index < paragraphs.length,
+        };
+      }
+      return null;
+    }
   });
 
-  function next() {
-    highlight.clear();
-    while (index < paragraphs.length) {
-      const { range, text } = paragraphs[index++];
-      if (range.collapsed || !range.startContainer.isConnected) continue; // the page removed it
-      highlight.add(range);
-      scrollTo(range);
-      return {
-        text,
-        label: `Paragraph ${index} of ${paragraphs.length}`,
-        hasNext: index < paragraphs.length,
-      };
-    }
-    return null;
+  function paragraphsFromClick() {
+    if (!clicked?.startContainer.isConnected) return findParagraphs(contentRoot());
+    const { startContainer: node, startOffset: offset } = clicked;
+    const paragraphs = findParagraphs(contentRoot(node), node);
+    // The one that has the click, or else the first after it.
+    const start = paragraphs.findIndex(({ range }) => range.comparePoint(node, offset) <= 0);
+    return start < 0 ? [] : paragraphs.slice(start);
   }
 
-  /** The main content if the page marks it, else the whole page. */
-  function contentRoot() {
+  /** The main content if the page marks it and it has the clicked node, else the whole page. */
+  function contentRoot(clickedNode) {
     for (const selector of ["main, [role=main]", "article"]) {
       const found = [...document.querySelectorAll(selector)].filter((el) => findParagraphs(el).length > 0);
-      if (found.length === 1) return found[0];
+      if (found.length === 1 && (!clickedNode || found[0].contains(clickedNode))) return found[0];
     }
     return document.body;
   }
 
-  /** Groups the visible text by the block that contains it, whatever its tag. */
-  function findParagraphs(root) {
+  /**
+   * Groups the visible text by the block that contains it, whatever its tag.
+   * Leaves out menus and the like, unless they have the clicked node.
+   */
+  function findParagraphs(root, clickedNode = null) {
     const result = [];
     let block;
     let nodes = [];
@@ -68,8 +97,8 @@
 
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, (node) => {
       if (node.nodeType === Node.TEXT_NODE) return NodeFilter.FILTER_ACCEPT;
-      const hidden = node.matches(SKIP) || node.matches(SITE_HEADER) || getComputedStyle(node).display === "none";
-      return hidden ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
+      const skipped = (node.matches(SKIP) || node.matches(SITE_HEADER)) && !node.contains(clickedNode);
+      return skipped || getComputedStyle(node).display === "none" ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
     });
     while (walker.nextNode()) {
       const node = walker.currentNode;
