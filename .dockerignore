@@ -4,5 +4,6 @@
 Dockerfile
 compose.yaml
 extension
+tests
 *.md
 *.wav

@@ -88,3 +88,21 @@ export const title = {
 ```
 
 Then add it to the list in `extension/modes/index.js`, which documents the whole interface.
+
+### Looking for memory leaks
+
+The side panel keeps the audio of the current paragraph in memory, and must release it when it moves to another one or stops. To check it, with Node 22 or later and Chrome installed:
+
+```sh
+node tests/leaks.mjs
+```
+
+It takes about 20 seconds. It uses the real panel in a temporary, invisible Chrome with a fake TTS server, repeats each action (Next, Back, Stop, reaching the end), and prints what was still in memory before and after the rounds:
+
+| Column | If it grows |
+|---|---|
+| Blob addresses | An address was not revoked, so Chrome keeps its audio |
+| Blobs | Something still refers to audio files given to the player |
+| Buffers (MB) | Something still refers to downloaded audio |
+
+One address and one paragraph of audio are normal while reading, and nothing after Stop. The command ends with an error if there is a leak.
