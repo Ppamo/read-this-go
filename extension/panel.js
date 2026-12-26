@@ -8,10 +8,16 @@ import { cachedVoices, refreshVoices, voiceLabel } from "./voices.js";
 const SPEED_STEP = 0.05;
 const MIN_SPEED = 0.5;
 const MAX_SPEED = 4;
+const DEFAULT_SETTINGS = {
+  server: DEFAULT_SERVER,
+  speed: 1,
+  preload: true,
+  pause: 0.6, // seconds between paragraphs, at any speed
+};
 
 const $ = (id) => document.getElementById(id);
 
-const settings = await chrome.storage.local.get({ server: DEFAULT_SERVER, speed: 1 });
+const settings = await chrome.storage.local.get(DEFAULT_SETTINGS);
 const { id: windowId } = await chrome.windows.getCurrent();
 let voices = await cachedVoices();
 
@@ -28,7 +34,8 @@ audio.onpause = () => showStatus("Paused");
 audio.onended = () => showStatus("Generating speech…");
 const player = new Player(audio, {
   play,
-  finished: () => move("next"),
+  downloaded: preloadNext,
+  finished: () => move("next", performance.now() + settings.pause * 1000),
   noSpeech: () => move(reading.segment.hasPrevious ? reading.direction : "next"),
   failed: () => stop("The TTS server could not be reached, or it failed to read the text."),
 });
@@ -40,8 +47,11 @@ function read(mode, data, voice) {
   move("next");
 }
 
-/** Goes to the "next" or the "previous" segment, even if the current one has not ended. */
-async function move(direction) {
+/**
+ * Goes to the "next" or the "previous" segment, even if the current one has not
+ * ended. It is not heard before `startAt`, a time of performance.now().
+ */
+async function move(direction, startAt = 0) {
   const current = reading;
   current.direction = direction;
   const turn = (current.turn = Symbol());
@@ -60,8 +70,20 @@ async function move(direction) {
 
   current.segment = result.value;
   setSpeed();
-  showStatus("Generating speech…");
-  player.open(speechUrl(settings.server, current.voice, current.segment.text));
+  showStatus(startAt > performance.now() ? "Waiting…" : "Generating speech…");
+  player.open(speechUrl(settings.server, current.voice, current.segment.text), startAt);
+  preloadNext(); // if this one was preloaded, all of it may be here
+}
+
+/**
+ * Gets the next segment ready while the current one is read. Not before all of
+ * the current one has arrived: the server generates one text at a time.
+ */
+function preloadNext() {
+  const text = reading?.segment?.nextText;
+  if (settings.preload && text && player.downloaded) {
+    player.preload(speechUrl(settings.server, reading.voice, text));
+  }
 }
 
 function play() {
@@ -75,6 +97,7 @@ function stop(error = "") {
   reading?.segments.return().catch(console.warn);
   reading = null;
   player.close();
+  player.cancelPreload();
   showStatus(error, Boolean(error));
 }
 
@@ -142,6 +165,24 @@ function showSpeed() {
 $("slower").onclick = () => changeSpeed(-SPEED_STEP);
 $("faster").onclick = () => changeSpeed(SPEED_STEP);
 showSpeed();
+
+$("preload").checked = settings.preload;
+$("preload").onchange = ({ target }) => {
+  settings.preload = target.checked;
+  chrome.storage.local.set({ preload: settings.preload });
+  if (settings.preload) preloadNext();
+  else player.cancelPreload();
+};
+
+$("pause").value = settings.pause;
+$("pause").onchange = ({ target }) => {
+  // An empty box counts as valid, but is not a number.
+  if (target.validity.valid && target.value) {
+    settings.pause = target.valueAsNumber;
+    chrome.storage.local.set({ pause: settings.pause });
+  }
+  target.value = settings.pause;
+};
 
 $("server").value = settings.server;
 $("settings").onsubmit = async (event) => {

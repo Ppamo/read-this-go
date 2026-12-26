@@ -22,6 +22,8 @@ Open <http://monet.ppamo:5002> in the browser. If the voice test page does not l
 
 **Stop**, or closing the side panel, ends the reading.
 
+Under **Settings**, in the side panel, you can change the pause between paragraphs, and turn off the preloading of the next one.
+
 ## Update
 
 1. Replace the contents of the folder with the new version.

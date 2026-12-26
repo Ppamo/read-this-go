@@ -6,8 +6,10 @@
 // with a fake TTS server and a page of many paragraphs. It repeats each action,
 // and after each round forces a garbage collection and counts the audio that is
 // still alive. The audio of the current paragraph is kept on purpose, for the
-// Back button. So what matters is that repeating an action adds nothing, and that
-// nothing is left after Stop. It exits with 1 if there is a leak.
+// Back button, and so is that of the next one if it is preloaded. So what matters
+// is that repeating an action adds nothing, and that nothing is left after Stop.
+// It checks with and without preloading, at the same time and each in its own
+// Chrome. It exits with 1 if there is a leak.
 import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import http from "node:http";
@@ -18,6 +20,7 @@ const ROUNDS = 12;
 const WARM_UP = 3; // rounds before the first measurement, to fill caches
 const SECONDS = 20; // of audio in each paragraph
 const BYTES_PER_SECOND = 44_100;
+const PAUSE = 0.1; // seconds between paragraphs, to not make the check longer
 const PARAGRAPH_BYTES = SECONDS * BYTES_PER_SECOND;
 
 const extension = path.resolve(process.argv[2] ?? path.join(import.meta.dirname, "../extension"));
@@ -55,11 +58,14 @@ function startServer() {
     if (!url.startsWith("/speech")) {
       return response.setHeader("Content-Type", "text/html").end(`<!doctype html><main>${paragraphs}</main>`);
     }
+    server.speeches++;
+    response.on("close", () => server.speeches--);
     response.write(header);
     response.write(Buffer.alloc(PARAGRAPH_BYTES / 4));
     await sleep(150);
     response.end(Buffer.alloc((PARAGRAPH_BYTES * 3) / 4));
   });
+  server.speeches = 0; // being sent
   return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(server)));
 }
 
@@ -137,140 +143,154 @@ async function measure({ call, run }) {
   };
 }
 
-const profile = mkdtempSync(path.join(tmpdir(), "read-this-leaks-"));
-const server = await startServer();
-const chrome = startChrome(profile);
-try {
-  const address = `http://127.0.0.1:${server.address().port}`;
-  const { id } = await chrome.send("Extensions.loadUnpacked", { path: extension });
-  await chrome.open(address);
-  const panel = await chrome.open(`chrome-extension://${id}/panel.html`);
-  const { run } = panel;
-  await waitFor("the panel loads", () => run("Boolean(document.getElementById('speed')?.textContent)"));
-  await run(`chrome.storage.local.set({ server: "${address}" })`);
-  await panel.call("Page.enable");
-  await panel.call("Page.addScriptToEvaluateOnNewDocument", {
-    source: `
-      const blobUrls = new Set();
-      const { createObjectURL, revokeObjectURL } = URL;
-      URL.createObjectURL = (blob) => {
-        const url = createObjectURL.call(URL, blob);
-        blobUrls.add(url);
-        return url;
-      };
-      URL.revokeObjectURL = (url) => {
-        blobUrls.delete(url);
-        revokeObjectURL.call(URL, url);
-      };
-      const byId = (id) => document.getElementById(id);
-      const paragraph = () => Number(byId("status").textContent.match(/^Reading · Paragraph (\\d+)/)?.[1] ?? 0);`,
-  });
-  await panel.call("Page.reload");
-  await waitFor("the voices load", () => run("Boolean(document.querySelector('#voices button'))"));
-
-  const click = (button) => run(`byId("${button}").click()`);
-  const paragraph = async () => {
-    let number; // 0 for a moment after each jump in the audio
-    await waitFor("a paragraph is read", async () => (number = await run("paragraph()")));
-    return number;
-  };
-  const isReading = (number) => waitFor(`paragraph ${number} is read`, () => run(`paragraph() === ${number}`));
-  const start = async () => {
-    // What the context menu does. The page is in the only other window that has the script.
-    await run(`(async () => {
-      const { id: windowId } = await chrome.windows.getCurrent();
-      const tabs = (await chrome.tabs.query({})).filter((tab) => tab.windowId !== windowId);
-      const tabId = Math.max(...tabs.map(({ id }) => id));
-      const request = { id: crypto.randomUUID(), windowId, mode: "page", voice: "test", data: { tabId, frameId: 0 } };
-      await chrome.storage.session.set({ request });
-    })()`);
-    await isReading(1);
-  };
-  const next = async () => {
-    const current = await paragraph();
-    await click("next");
-    await isReading(current + 1);
-  };
-  /** Plays all the audio of the paragraph, jumping to the end of each part. */
-  const finish = async () => {
-    const current = await paragraph();
-    await waitFor("the paragraph ends", async () => {
-      await run(`{
-        const audio = byId("audio");
-        if (paragraph() === ${current} && audio.duration - audio.currentTime > 0.2) audio.currentTime = audio.duration - 0.1;
-      }`);
-      return run(`paragraph() === ${current + 1}`);
+/** Runs every action, and returns the report and how many of them leaked. */
+async function check(preload) {
+  const profile = mkdtempSync(path.join(tmpdir(), "read-this-leaks-"));
+  const server = await startServer();
+  const chrome = startChrome(profile);
+  try {
+    const address = `http://127.0.0.1:${server.address().port}`;
+    const { id } = await chrome.send("Extensions.loadUnpacked", { path: extension });
+    await chrome.open(address);
+    const panel = await chrome.open(`chrome-extension://${id}/panel.html`);
+    const { run } = panel;
+    await waitFor("the panel loads", () => run("Boolean(document.getElementById('speed')?.textContent)"));
+    await run(`chrome.storage.local.set(${JSON.stringify({ server: address, preload, pause: PAUSE })})`);
+    await panel.call("Page.enable");
+    await panel.call("Page.addScriptToEvaluateOnNewDocument", {
+      source: `
+        const blobUrls = new Set();
+        const { createObjectURL, revokeObjectURL } = URL;
+        URL.createObjectURL = (blob) => {
+          const url = createObjectURL.call(URL, blob);
+          blobUrls.add(url);
+          return url;
+        };
+        URL.revokeObjectURL = (url) => {
+          blobUrls.delete(url);
+          revokeObjectURL.call(URL, url);
+        };
+        const byId = (id) => document.getElementById(id);
+        const paragraph = () => Number(byId("status").textContent.match(/^Reading · Paragraph (\\d+)/)?.[1] ?? 0);`,
     });
-  };
-  const allPlayed = () => waitFor("the last part plays", () => run(`{
-    const audio = byId("audio");
-    if (audio.duration < ${SECONDS - 0.5} && audio.duration - audio.currentTime > 0.2) audio.currentTime = audio.duration - 0.1;
-    audio.duration > ${SECONDS - 0.5};
-  }`));
+    await panel.call("Page.reload");
+    await waitFor("the voices load", () => run("Boolean(document.querySelector('#voices button'))"));
 
-  const actions = {
-    "Next, while it downloads": next,
-    "Next, once all is loaded": async () => {
-      await allPlayed();
-      await next();
-    },
-    "Reaching the end": finish,
-    "Back, three times": async () => {
-      await allPlayed();
-      for (let i = 0; i < 3; i++) await click("back");
-      await next();
-    },
-    "Back to the previous one": async () => {
-      await next();
-      const current = await paragraph();
-      await run(`byId("back").dispatchEvent(new MouseEvent("click", { detail: 2 }))`);
-      await isReading(current - 1);
-    },
-    "Stop, and start again": async () => {
-      await click("stop");
-      await start();
-    },
-  };
-
-  let leaks = 0;
-  const report = (name, before, after, limits) => {
-    const cell = (key, format = String) => `${format(before[key])} → ${format(after[key])}`.padEnd(16);
-    const leaked = Object.keys(limits).some((key) => after[key] > limits[key]);
-    if (leaked) leaks++;
-    const megabytes = (bytes) => (bytes / 1e6).toFixed(1);
-    console.log(name.padEnd(27), cell("urls"), cell("blobs"), cell("bytes", megabytes), leaked ? "LEAK" : "ok");
-  };
-
-  console.log("Action".padEnd(27), "Blob addresses".padEnd(16), "Blobs".padEnd(16), "Buffers (MB)".padEnd(16));
-  const idle = await measure(panel);
-  await start();
-  for (const [name, action] of Object.entries(actions)) {
-    const settled = async () => {
-      await allPlayed(); // so that both measurements are of a complete paragraph
-      return measure(panel);
+    const click = (button) => run(`byId("${button}").click()`);
+    const paragraph = async () => {
+      let number; // 0 for a moment after each jump in the audio
+      await waitFor("a paragraph is read", async () => (number = await run("paragraph()")));
+      return number;
     };
-    for (let i = 0; i < WARM_UP; i++) await action();
-    const before = await settled();
-    if (before.urls < 1 || before.bytes < idle.bytes + PARAGRAPH_BYTES * 0.9) {
-      throw new Error("The audio being played was not measured, so leaks would not be either.");
+    const isReading = (number) => waitFor(`paragraph ${number} is read`, () => run(`paragraph() === ${number}`));
+    const start = async () => {
+      // What the context menu does. The page is in the only other window that has the script.
+      await run(`(async () => {
+        const { id: windowId } = await chrome.windows.getCurrent();
+        const tabs = (await chrome.tabs.query({})).filter((tab) => tab.windowId !== windowId);
+        const tabId = Math.max(...tabs.map(({ id }) => id));
+        const request = { id: crypto.randomUUID(), windowId, mode: "page", voice: "test", data: { tabId, frameId: 0 } };
+        await chrome.storage.session.set({ request });
+      })()`);
+      await isReading(1);
+    };
+    const next = async () => {
+      const current = await paragraph();
+      await click("next");
+      await isReading(current + 1);
+    };
+    /** Plays all the audio of the paragraph, jumping to the end of each part. */
+    const finish = async () => {
+      const current = await paragraph();
+      await waitFor("the paragraph ends", async () => {
+        await run(`{
+          const audio = byId("audio");
+          if (paragraph() === ${current} && audio.duration - audio.currentTime > 0.2) audio.currentTime = audio.duration - 0.1;
+        }`);
+        return run(`paragraph() === ${current + 1}`);
+      });
+    };
+    const allPlayed = () => waitFor("the last part plays", () => run(`{
+      const audio = byId("audio");
+      if (audio.duration < ${SECONDS - 0.5} && audio.duration - audio.currentTime > 0.2) audio.currentTime = audio.duration - 0.1;
+      audio.duration > ${SECONDS - 0.5};
+    }`));
+
+    const actions = {
+      "Next, while it downloads": next,
+      "Next, once all is loaded": async () => {
+        await allPlayed();
+        await next();
+      },
+      "Reaching the end": finish,
+      "Back, three times": async () => {
+        await allPlayed();
+        for (let i = 0; i < 3; i++) await click("back");
+        await next();
+      },
+      "Back to the previous one": async () => {
+        await next();
+        const current = await paragraph();
+        await run(`byId("back").dispatchEvent(new MouseEvent("click", { detail: 2 }))`);
+        await isReading(current - 1);
+      },
+      "Stop, and start again": async () => {
+        await click("stop");
+        await start();
+      },
+    };
+
+    const lines = [`Preload ${preload ? "on" : "off"}`];
+    let leaks = 0;
+    const report = (name, before, after, limits) => {
+      const cell = (key, format = String) => `${format(before[key])} → ${format(after[key])}`.padEnd(16);
+      const leaked = Object.keys(limits).some((key) => after[key] > limits[key]);
+      if (leaked) leaks++;
+      const megabytes = (bytes) => (bytes / 1e6).toFixed(1);
+      lines.push([name.padEnd(27), cell("urls"), cell("blobs"), cell("bytes", megabytes), leaked ? "LEAK" : "ok"].join(" "));
+    };
+
+    lines.push(["Action".padEnd(27), "Blob addresses".padEnd(16), "Blobs".padEnd(16), "Buffers (MB)"].join(" "));
+    const idle = await measure(panel);
+    await start();
+    for (const [name, action] of Object.entries(actions)) {
+      const settled = async () => {
+        await allPlayed(); // so that both measurements are of complete paragraphs
+        await sleep(100); // the preload starts now, if there is one
+        await waitFor("the next paragraph is preloaded", () => server.speeches === 0);
+        await sleep(100);
+        return measure(panel);
+      };
+      for (let i = 0; i < WARM_UP; i++) await action();
+      const before = await settled();
+      const kept = (before.bytes - idle.bytes) / PARAGRAPH_BYTES;
+      const expected = preload ? 2 : 1;
+      if (before.urls < 1 || Math.abs(kept - expected) > 0.5) {
+        throw new Error(`Expected the audio of ${expected} paragraphs in memory, but found ${kept.toFixed(1)}.`);
+      }
+      for (let i = 0; i < ROUNDS; i++) await action();
+      const after = await settled();
+      // A leak adds up over the rounds, so half a paragraph is a safe margin.
+      report(name, before, after, {
+        urls: before.urls, blobs: before.blobs, bytes: before.bytes + PARAGRAPH_BYTES / 2,
+      });
     }
-    for (let i = 0; i < ROUNDS; i++) await action();
-    const after = await settled();
-    // A leak adds up over the rounds, so half a paragraph is a safe margin.
-    report(name, before, after, {
-      urls: before.urls, blobs: before.blobs, bytes: before.bytes + PARAGRAPH_BYTES / 2,
+    await click("stop");
+    await sleep(200);
+    report("Everything, after Stop", idle, await measure(panel), {
+      urls: idle.urls, blobs: idle.blobs, bytes: idle.bytes + PARAGRAPH_BYTES / 2,
     });
+    return { lines, leaks };
+  } finally {
+    await chrome.close();
+    server.closeAllConnections();
+    server.close();
+    rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
-  await click("stop");
-  await sleep(200);
-  report("Everything, after Stop", idle, await measure(panel), {
-    urls: idle.urls, blobs: idle.blobs, bytes: idle.bytes + PARAGRAPH_BYTES / 2,
-  });
-  console.log(leaks ? `\n${leaks} checks found a leak.` : "\nNo leaks found.");
-  process.exitCode = leaks ? 1 : 0;
-} finally {
-  await chrome.close();
-  server.closeAllConnections();
-  server.close();
-  rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }
+
+const results = await Promise.all([true, false].map(check));
+const leaks = results.reduce((sum, result) => sum + result.leaks, 0);
+console.log(results.map(({ lines }) => lines.join("\n")).join("\n\n"));
+console.log(leaks ? `\n${leaks} checks found a leak.` : "\nNo leaks found.");
+process.exitCode = leaks ? 1 : 0;

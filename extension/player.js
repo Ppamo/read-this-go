@@ -14,54 +14,58 @@ export class Player {
   #audio;
   #handlers;
   #download = null;
+  #preloaded = null;
+  #timer;
 
-  /** Handlers: play() starts the element; finished(), noSpeech() and failed() tell how it went. */
+  /**
+   * Handlers: play() starts the element; downloaded() tells that all the audio
+   * has arrived; finished(), noSpeech() and failed() tell how it went.
+   */
   constructor(audio, handlers) {
     this.#audio = audio;
     this.#handlers = handlers;
     audio.addEventListener("ended", () => this.#extend(this.#download));
   }
 
-  async open(url) {
-    this.close();
-    const download = {
-      controller: new AbortController(),
-      data: new Uint8Array(),
-      parts: [], // received, but not in data yet
-      loaded: HEADER, // bytes that the element has
-      waiting: true, // the element needs more
-      done: false,
-    };
-    this.#download = download;
-    try {
-      const response = await fetch(url, { signal: download.controller.signal });
-      if (!response.ok) {
-        // The server found nothing that can be read, such as in "[1]".
-        const noSpeech = response.status === 400 && (await response.text()).trim() === "text is required";
-        if (this.#download === download) this.#handlers[noSpeech ? "noSpeech" : "failed"]();
-        return;
-      }
-      const reader = response.body.getReader();
-      let size = 0;
-      while (!download.done) {
-        const { done, value } = await reader.read();
-        if (this.#download !== download) return;
-        download.done = done;
-        if (value) download.parts.push(value);
-        if (download.waiting) this.#extend(download);
-        // The server stops generating while nothing is read.
-        size += value?.length ?? 0;
-        while (this.#download === download && !done && size / bytesPerSecond(download) - this.#audio.currentTime > AHEAD) {
-          await new Promise((resolve) => setTimeout(resolve, 500));
-        }
-      }
-    } catch {
-      if (this.#download === download) this.#handlers.failed();
-    }
+  /** Whether all the audio of what is open has arrived. */
+  get downloaded() {
+    return Boolean(this.#download?.done);
   }
 
-  /** Also closes the connection, so the server stops generating. */
+  /** Plays the audio, but not before `startAt`, a time of performance.now(). */
+  open(url, startAt = 0) {
+    this.close();
+    // A preload that failed gets a second chance.
+    if (this.#preloaded?.url === url && this.#preloaded.failure !== "failed") {
+      this.#download = this.#preloaded;
+      this.#preloaded = null;
+    } else {
+      this.cancelPreload();
+      this.#download = newDownload(url);
+      this.#fetch(this.#download);
+    }
+    const download = this.#download;
+    const delay = startAt - performance.now();
+    if (delay > 0) this.#timer = setTimeout(() => this.#start(download), delay);
+    else this.#start(download);
+  }
+
+  /** Downloads the audio that will be opened next. Its errors wait until then. */
+  preload(url) {
+    if (this.#preloaded?.url === url) return;
+    this.cancelPreload();
+    this.#preloaded = newDownload(url);
+    this.#fetch(this.#preloaded);
+  }
+
+  cancelPreload() {
+    this.#preloaded?.controller.abort();
+    this.#preloaded = null;
+  }
+
+  /** Also closes the connection, so the server stops generating. Keeps what was preloaded. */
   close() {
+    clearTimeout(this.#timer);
     this.#download?.controller.abort();
     this.#download = null;
     URL.revokeObjectURL(this.#audio.src);
@@ -70,10 +74,57 @@ export class Player {
   }
 
   rewind() {
-    if (!this.#audio.hasAttribute("src")) return; // nothing has been played yet
+    if (!this.#audio.hasAttribute("src")) {
+      this.#start(this.#download); // nothing has been played yet: do not wait more
+      return;
+    }
     this.#download.waiting = false;
     this.#audio.currentTime = 0;
     this.#handlers.play();
+  }
+
+  #start(download) {
+    if (!download || download.started) return;
+    clearTimeout(this.#timer);
+    download.started = true;
+    if (download.failure) this.#handlers[download.failure]();
+    else this.#extend(download);
+  }
+
+  async #fetch(download) {
+    const isWanted = () => download === this.#download || download === this.#preloaded;
+    const fail = (failure) => {
+      if (!isWanted()) return;
+      download.failure = failure;
+      if (download.started) this.#handlers[failure]();
+    };
+    try {
+      const response = await fetch(download.url, { signal: download.controller.signal });
+      if (!response.ok) {
+        // The server found nothing that can be read, such as in "[1]".
+        const noSpeech = response.status === 400 && (await response.text()).trim() === "text is required";
+        fail(noSpeech ? "noSpeech" : "failed");
+        return;
+      }
+      const reader = response.body.getReader();
+      let size = 0;
+      while (!download.done) {
+        const { done, value } = await reader.read();
+        if (!isWanted()) return;
+        download.done = done;
+        if (value) download.parts.push(value);
+        if (download.waiting) this.#extend(download);
+        // The server stops generating while nothing is read.
+        size += value?.length ?? 0;
+        const played = () => (download === this.#download ? this.#audio.currentTime : 0);
+        while (isWanted() && !done && size / bytesPerSecond(download) - played() > AHEAD) {
+          await new Promise((resolve) => setTimeout(resolve, 500));
+        }
+      }
+      if (download === this.#download) this.#handlers.downloaded();
+    } catch {
+      fail("failed");
+    }
   }
 
   /** Continues with the audio that arrived since the last time, once there is some. */
@@ -96,6 +147,20 @@ export class Player {
     audio.currentTime = (loaded - HEADER) / bytesPerSecond(download);
     this.#handlers.play();
   }
+}
+
+function newDownload(url) {
+  return {
+    url,
+    controller: new AbortController(),
+    data: new Uint8Array(),
+    parts: [], // received, but not in data yet
+    loaded: HEADER, // bytes that the element has
+    started: false, // may be played
+    waiting: false, // the element needs more
+    done: false,
+    failure: null, // or the name of the handler that tells it
+  };
 }
 
 function bytesPerSecond({ data, parts }) {

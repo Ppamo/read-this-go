@@ -55,7 +55,7 @@ Add a [Piper voice](https://huggingface.co/rhasspy/piper-voices) to `VOICES` in 
 
 Requires Chrome or Chromium 116 or later. See [how to install it](extension/INSTALL.md).
 
-The extension only sends the text and plays the audio that the server streams back. It keeps the audio of the current paragraph in memory, so **Back** does not generate it again.
+The extension only sends the text and plays the audio that the server streams back. It keeps the audio of the current paragraph in memory, so **Back** does not generate it again. Once that audio has arrived, it downloads the next paragraph's, so there is no wait between them.
 
 To read text, select it, right-click, and choose a voice under **Read-This**. For other sources, click the extension's icon and paste the text into the side panel. Closing the panel stops the reading.
 
@@ -66,6 +66,13 @@ Chrome does not tell extensions which paragraph was right-clicked, so a small sc
 The extension reads the available voices from the server when the browser starts and when the side panel opens. If the server's address changes, set it under **Settings** in the side panel. To change the default for new installs, edit `extension/config.js` and `host_permissions` in `extension/manifest.json`.
 
 If the server cannot be reached from a Mac, allow the browser under System Settings > Privacy & Security > Local Network.
+
+Two more options under **Settings** apply as soon as they are changed:
+
+| Option | Default | Effect |
+|---|---|---|
+| **Preload the next paragraph** | On | Without it, the audio of each paragraph is requested when the one before it ends |
+| **Pause between paragraphs (seconds)** | 0.6 | From 0 to 10, at any speed. It is a minimum: the pause is longer if the audio is not ready by then. The short silence that voices leave at the start and end is added to it. **Next** and **Back** do not wait |
 
 ### Adding a reading mode
 
@@ -87,17 +94,17 @@ export const title = {
 };
 ```
 
-Then add it to the list in `extension/modes/index.js`, which documents the whole interface.
+If a segment also has `nextText`, the text of the one that follows, the panel can preload its audio. Then add the mode to the list in `extension/modes/index.js`, which documents the whole interface.
 
 ### Looking for memory leaks
 
-The side panel keeps the audio of the current paragraph in memory, and must release it when it moves to another one or stops. To check it, with Node 22 or later and Chrome installed:
+The side panel keeps the audio of the current paragraph in memory, and that of the next one if it is preloaded. It must release them when it moves on or stops. To check it, with Node 22 or later and Chrome installed:
 
 ```sh
 node tests/leaks.mjs
 ```
 
-It takes about 20 seconds. It uses the real panel in a temporary, invisible Chrome with a fake TTS server, repeats each action (Next, Back, Stop, reaching the end), and prints what was still in memory before and after the rounds:
+It takes about half a minute. It uses the real panel in two temporary, invisible Chromes with a fake TTS server, one with preloading and one without. It repeats each action (Next, Back, Stop, reaching the end), and prints what was still in memory before and after the rounds:
 
 | Column | If it grows |
 |---|---|
@@ -105,4 +112,4 @@ It takes about 20 seconds. It uses the real panel in a temporary, invisible Chro
 | Blobs | Something still refers to audio files given to the player |
 | Buffers (MB) | Something still refers to downloaded audio |
 
-One address and one paragraph of audio are normal while reading, and nothing after Stop. The command ends with an error if there is a leak.
+While reading, one address is normal, and one paragraph of audio, or two with preloading. After Stop, nothing is. The command ends with an error if there is a leak.

@@ -20,6 +20,8 @@ import { selection } from "./selection.js";
  *
  * @typedef {object} Segment
  * @property {string} text What to read.
+ * @property {string} [nextText] The text of the segment that probably follows, to get its
+ *   audio ready. If another one follows in the end, nothing breaks.
  * @property {string} [label] Shown while it is read, such as "Paragraph 2 of 9".
  * @property {boolean} [hasNext] Whether the user can skip to another segment.
  * @property {boolean} [hasPrevious] Whether the user can go back to another segment.
