@@ -20,7 +20,7 @@ Open <http://monet.ppamo:5002> in the browser. If the voice test page does not l
 - **A page, from a paragraph to the end:** right-click on the paragraph and choose a voice under **Read from here in…**. The current paragraph is highlighted. **Next**, in the side panel, skips to the following one. **Back** starts the paragraph again, and a double click goes to the previous one.
 - **Any other text:** click the extension's icon, paste the text, and choose a voice.
 
-**Stop**, or closing the side panel, ends the reading.
+**Stop**, or closing the side panel, ends the reading. The side panel closes by itself if you close the tab, or the window, that is being read.
 
 Under **Settings**, in the side panel, you can change the pause between paragraphs, and turn off the preloading of the next one.
 

@@ -21,7 +21,7 @@ const settings = await chrome.storage.local.get(DEFAULT_SETTINGS);
 const { id: windowId } = await chrome.windows.getCurrent();
 let voices = await cachedVoices();
 
-// What is being read: { segments, voice, segment, direction, heard }. Null when stopped.
+// What is being read: { segments, voice, tabId, segment, direction, heard }. Null when stopped.
 let reading = null;
 
 const audio = $("audio");
@@ -43,7 +43,7 @@ const player = new Player(audio, {
 /** Reads what a mode finds, one segment after another. See modes/index.js. */
 function read(mode, data, voice) {
   stop();
-  reading = { segments: mode.read(data), voice, segment: null, heard: false };
+  reading = { segments: mode.read(data), voice, tabId: data.tabId, segment: null, heard: false };
   move("next");
 }
 
@@ -128,6 +128,11 @@ function handleRequest(request) {
   if (data.text) $("text").value = data.text;
   read(modes.find(({ id }) => id === mode), data, voice);
 }
+
+// Closing the window closes its tabs too. Pasted text has no tab.
+chrome.tabs.onRemoved.addListener((tabId) => {
+  if (reading?.tabId === tabId) window.close();
+});
 
 function renderVoices() {
   $("voices").replaceChildren(...voices.map((item) => {

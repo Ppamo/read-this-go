@@ -57,7 +57,7 @@ Requires Chrome or Chromium 116 or later. See [how to install it](extension/INST
 
 The extension only sends the text and plays the audio that the server streams back. It keeps the audio of the current paragraph in memory, so **Back** does not generate it again. Once that audio has arrived, it downloads the next paragraph's, so there is no wait between them.
 
-To read text, select it, right-click, and choose a voice under **Read-This**. For other sources, click the extension's icon and paste the text into the side panel. Closing the panel stops the reading.
+To read text, select it, right-click, and choose a voice under **Read-This**. For other sources, click the extension's icon and paste the text into the side panel. Closing the panel stops the reading. Closing the tab that the text came from, or its window, while it is read or paused also closes the panel. Pasted text does not depend on any tab.
 
 To read a page from a given point, right-click on a paragraph and choose a voice under **Read from here in…**. The extension highlights that paragraph, reads it, and moves on to the next one until the end. **Next** in the side panel skips the current paragraph. **Back** starts it again, and a double click goes to the previous one. If the page marks its main content (`<main>` or a single `<article>`), only that is read. Menus, sidebars, and footers are left out, unless you start in one of them. Hidden text is never read.
 
@@ -85,7 +85,7 @@ export const title = {
   contexts: ["page"],
   // In the background, when the user picks the menu item.
   async request(info, tab) {
-    return { text: tab.title };
+    return { text: tab.title, tabId: tab.id }; // closing that tab closes the panel
   },
   // In the side panel. Each `yield` waits until its text was read or skipped.
   async *read({ text }) {

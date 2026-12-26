@@ -11,7 +11,8 @@ import { selection } from "./selection.js";
  * @property {string[]} contexts Where the menu shows it: chrome.contextMenus.ContextType.
  * @property {(info, tab) => Promise<object>} request Runs in background.js when the
  *   user picks the mode. Returns the data for `read`, which must be JSON. If it has
- *   a `text`, the side panel also shows it in its text box.
+ *   a `text`, the side panel also shows it in its text box. If it has a `tabId`, the
+ *   side panel closes when that tab is closed during the reading.
  * @property {(data: object) => AsyncGenerator<Segment>} read Runs in the side panel.
  *   It is asked for a segment when the one before it ends or the user skips it, so
  *   it can mark on the page what is being read. `yield` returns "next", or "previous"
