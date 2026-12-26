@@ -1,10 +1,10 @@
-name: tts-server-go
+name: read-this-go
 
 services:
   tts:
     build: .
-    image: tts-server-go:0.3.2
-    container_name: tts-server-go
+    image: read-this-go:0.3.2
+    container_name: read-this-go
     restart: unless-stopped
     ports:
       # Published only on the LAN address of monet.ppamo (set in .env).
@@ -16,7 +16,7 @@ services:
     read_only: true
     cap_drop: [ALL]
     healthcheck:
-      test: ["CMD", "/tts-server", "-healthcheck"]
+      test: ["CMD", "/read-this-go", "-healthcheck"]
       interval: 30s
       timeout: 5s
       start_period: 60s

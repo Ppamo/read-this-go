@@ -1,4 +1,4 @@
-module github.com/ppamo/docker/piper-tts/tts-server-go
+module github.com/ppamo/read-this-go
 
 go 1.27.4
 

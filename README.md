@@ -1,8 +1,8 @@
-# PIPER - TTS
+# READ THIS - GO
 
 Text-to-speech for the local network, in Spanish and English:
 
-- `tts-server-go/`: a Go server in Docker that runs [Piper](https://github.com/OHF-Voice/piper1-gpl) voices.
+- A Go server in Docker that runs [Piper](https://github.com/OHF-Voice/piper1-gpl) voices, at the top of the repository.
 - `extension/`: a Chrome and Chromium extension that reads selected or pasted text aloud.
 
 There is no authentication: anyone on the network can use the server. Do not forward its port to the internet.
@@ -12,7 +12,6 @@ There is no authentication: anyone on the network can use the server. Do not for
 Clients reach the server at `http://monet.ppamo:5002`, so `monet.ppamo` must resolve in the network's DNS. Docker needs an IP address to publish the port: set `TTS_BIND_IP` to the address of `monet.ppamo`, and reserve that address in the router.
 
 ```sh
-cd tts-server-go
 cp .env.example .env
 docker compose up -d --build --wait
 ```
@@ -50,7 +49,7 @@ Chunks are synthesized one at a time, because each uses all the CPUs the contain
 
 ### Adding a voice
 
-Add a [Piper voice](https://huggingface.co/rhasspy/piper-voices) to `VOICES` in `tts-server-go/Dockerfile` and rebuild. The extension picks it up the next time the browser starts or the side panel opens.
+Add a [Piper voice](https://huggingface.co/rhasspy/piper-voices) to `VOICES` in `Dockerfile` and rebuild. The extension picks it up the next time the browser starts or the side panel opens.
 
 ## Extension
 
@@ -58,7 +57,7 @@ Requires Chrome or Chromium 116 or later. See [how to install it](extension/INST
 
 The extension only sends the text and plays the audio that the server streams back.
 
-To read text, select it, right-click, and choose a voice under **Piper Reader**. For other sources, click the extension's icon and paste the text into the side panel. Closing the panel stops the reading.
+To read text, select it, right-click, and choose a voice under **Read-This**. For other sources, click the extension's icon and paste the text into the side panel. Closing the panel stops the reading.
 
 The extension reads the available voices from the server when the browser starts and when the side panel opens. If the server's address changes, set it under **Settings** in the side panel. To change the default for new installs, edit `extension/config.js` and `host_permissions` in `extension/manifest.json`.
 

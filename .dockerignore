@@ -1,0 +1,8 @@
+.git
+.gitignore
+.env*
+Dockerfile
+compose.yaml
+extension
+*.md
+*.wav

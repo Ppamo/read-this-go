@@ -1,4 +1,4 @@
-# Install Piper Reader
+# Install "Read This"
 
 The steps are the same in Chrome and Chromium, version 116 or later.
 
@@ -8,15 +8,15 @@ Open <http://monet.ppamo:5002> in the browser. If the voice test page does not l
 
 ## Install
 
-1. Copy this `extension` folder to a permanent place on the machine, such as `~/piper-reader`. The browser loads it from there every time, so do not move or delete it.
+1. Copy this `extension` folder to a permanent place on the machine, such as `~/read-this`. The browser loads it from there every time, so do not move or delete it.
 2. Open `chrome://extensions`. The address is the same in Chromium.
 3. Turn on **Developer mode**, at the top right.
 4. Click **Load unpacked** and choose the folder that contains `manifest.json`.
-5. Optional: click the puzzle icon in the toolbar and pin **Piper Reader**.
+5. Optional: click the puzzle icon in the toolbar and pin **Read This**.
 
 ## Use
 
-- **Text on a page:** select it, right-click, and choose a voice under **Piper Reader**.
+- **Text on a page:** select it, right-click, and choose a voice under **Read This**.
 - **Any other text:** click the extension's icon, paste the text, and choose a voice.
 
 Closing the side panel stops the reading.
@@ -24,7 +24,7 @@ Closing the side panel stops the reading.
 ## Update
 
 1. Replace the contents of the folder with the new version.
-2. In `chrome://extensions`, click the reload icon on **Piper Reader**.
+2. In `chrome://extensions`, click the reload icon on **Read This**.
 
 ## Problems
 

@@ -46,14 +46,14 @@ COPY go.mod go.sum ./
 RUN go mod download
 COPY --from=downloads /voices /voices
 COPY . .
-RUN go vet ./... && go test ./... && go build -trimpath -ldflags="-s -w" -o /tts-server .
+RUN go vet ./... && go test ./... && go build -trimpath -ldflags="-s -w" -o /read-this-go .
 
 FROM gcr.io/distroless/cc-debian13:nonroot
 COPY --from=downloads /libonnxruntime.so /usr/lib/
 COPY --from=downloads /voices /voices
 COPY --from=espeak /usr/share/espeak-ng-data /usr/share/espeak-ng-data
-COPY --from=build /tts-server /
+COPY --from=build /read-this-go /
 # By default glibc keeps a heap per thread, which doubles memory use here.
 ENV MALLOC_ARENA_MAX=1
 EXPOSE 5002
-ENTRYPOINT ["/tts-server"]
+ENTRYPOINT ["/read-this-go"]

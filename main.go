@@ -1,4 +1,4 @@
-// Command tts-server serves Piper voices over HTTP.
+// Command read-this-go serves Piper voices over HTTP.
 package main
 
 import (
