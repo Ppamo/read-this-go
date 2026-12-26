@@ -1,6 +1,6 @@
 // Runs inside every page, where it only remembers the last right click until the
-// side panel connects. Each message from the panel then highlights the next
-// paragraph and answers with its text, or with null after the last one.
+// side panel connects. Each message from the panel, "next" or "previous", then
+// highlights that paragraph and answers with its text, or with null after the last.
 (() => {
   const SKIP = `nav, footer, aside, dialog, button, select, textarea, script, style, noscript, svg,
     [aria-hidden=true], [role=navigation], [role=banner], [role=contentinfo],
@@ -24,43 +24,54 @@
 
   chrome.runtime.onConnect.addListener((port) => {
     if (port.name !== "read-this-page") return;
-    const paragraphs = paragraphsFromClick();
+    const { paragraphs, start } = findStart();
     // Highlights ranges instead of elements, so the page itself is not changed.
     const highlight = new Highlight();
     CSS.highlights.set("read-this", highlight);
-    let index = 0;
+    let index = start - 1; // the first message moves to the start
 
-    port.onMessage.addListener(() => port.postMessage(next()));
+    port.onMessage.addListener((direction) => port.postMessage(move(direction)));
     // Also happens when the side panel is closed.
     port.onDisconnect.addListener(() => {
       // Another reading of this page may have replaced the highlight.
       if (CSS.highlights.get("read-this") === highlight) CSS.highlights.delete("read-this");
     });
 
-    function next() {
+    function move(direction) {
+      const step = direction === "previous" ? -1 : 1;
+      let target = index + step;
+      while (paragraphs[target] && isGone(paragraphs[target].range)) target += step;
+      // With nothing before it, the current paragraph is read again.
+      if (paragraphs[target]) index = target;
+      else if (step > 0) index = paragraphs.length;
+
       highlight.clear();
-      while (index < paragraphs.length) {
-        const { range, text } = paragraphs[index++];
-        if (range.collapsed || !range.startContainer.isConnected) continue; // the page removed it
-        highlight.add(range);
-        scrollTo(range);
-        return {
-          text,
-          label: `Paragraph ${index} of ${paragraphs.length}`,
-          hasNext: index < paragraphs.length,
-        };
-      }
-      return null;
+      if (!paragraphs[index]) return null;
+      const { range, text } = paragraphs[index];
+      highlight.add(range);
+      scrollTo(range);
+      return {
+        text,
+        label: `Paragraph ${index + 1} of ${paragraphs.length}`,
+        hasNext: index < paragraphs.length - 1,
+        hasPrevious: index > 0,
+      };
     }
   });
 
-  function paragraphsFromClick() {
-    if (!clicked?.startContainer.isConnected) return findParagraphs(contentRoot());
+  /** Whether the page removed the text of a range. */
+  function isGone(range) {
+    return range.collapsed || !range.startContainer.isConnected;
+  }
+
+  /** The paragraphs of the page, and the index of the one that was clicked. */
+  function findStart() {
+    if (!clicked?.startContainer.isConnected) return { paragraphs: findParagraphs(contentRoot()), start: 0 };
     const { startContainer: node, startOffset: offset } = clicked;
     const paragraphs = findParagraphs(contentRoot(node), node);
     // The one that has the click, or else the first after it.
     const start = paragraphs.findIndex(({ range }) => range.comparePoint(node, offset) <= 0);
-    return start < 0 ? [] : paragraphs.slice(start);
+    return { paragraphs, start: start < 0 ? paragraphs.length : start };
   }
 
   /** The main content if the page marks it and it has the clicked node, else the whole page. */

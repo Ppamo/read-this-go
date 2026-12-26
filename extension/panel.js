@@ -1,8 +1,13 @@
 import { DEFAULT_SERVER } from "./config.js";
 import { modes } from "./modes/index.js";
 import { selection } from "./modes/selection.js";
-import { hasNoSpeech, hostPattern, parseServer, speechUrl } from "./tts.js";
+import { Player } from "./player.js";
+import { hostPattern, parseServer, speechUrl } from "./tts.js";
 import { cachedVoices, refreshVoices, voiceLabel } from "./voices.js";
+
+const SPEED_STEP = 0.05;
+const MIN_SPEED = 0.5;
+const MAX_SPEED = 4;
 
 const $ = (id) => document.getElementById(id);
 
@@ -10,43 +15,41 @@ const settings = await chrome.storage.local.get({ server: DEFAULT_SERVER, speed:
 const { id: windowId } = await chrome.windows.getCurrent();
 let voices = await cachedVoices();
 
-// What is being read: { segments, voice, segment, heard }. Null when stopped.
+// What is being read: { segments, voice, segment, direction, heard }. Null when stopped.
 let reading = null;
 
-// The server splits the text and streams the audio; the browser plays it.
-const audio = new Audio();
+const audio = $("audio");
 audio.onwaiting = () => showStatus("Generating speech…");
 audio.onplaying = () => {
   reading.heard = true;
   showStatus("Reading");
 };
 audio.onpause = () => showStatus("Paused");
-audio.onended = () => next();
-audio.onerror = async () => {
-  if (!audio.hasAttribute("src")) return;
-  const { src } = audio;
-  const skip = await hasNoSpeech(src);
-  if (audio.src !== src) return; // stopped or skipped in the meantime
-  if (skip) next();
-  else stop("The TTS server could not be reached, or it failed to read the text.");
-};
+audio.onended = () => showStatus("Generating speech…");
+const player = new Player(audio, {
+  play,
+  finished: () => move("next"),
+  noSpeech: () => move(reading.segment.hasPrevious ? reading.direction : "next"),
+  failed: () => stop("The TTS server could not be reached, or it failed to read the text."),
+});
 
 /** Reads what a mode finds, one segment after another. See modes/index.js. */
 function read(mode, data, voice) {
   stop();
   reading = { segments: mode.read(data), voice, segment: null, heard: false };
-  next();
+  move("next");
 }
 
-/** Moves on to the next segment, even if the current one has not ended. */
-async function next() {
+/** Goes to the "next" or the "previous" segment, even if the current one has not ended. */
+async function move(direction) {
   const current = reading;
+  current.direction = direction;
   const turn = (current.turn = Symbol());
-  unload();
+  player.close();
   showStatus("Generating speech…");
   let result;
   try {
-    result = await current.segments.next();
+    result = await current.segments.next(direction);
   } catch (error) {
     if (reading === current) stop(error.message);
     return;
@@ -56,10 +59,9 @@ async function next() {
   if (result.done) return stop(current.heard ? "" : "There is no text to read.");
 
   current.segment = result.value;
-  audio.src = speechUrl(settings.server, current.voice, current.segment.text);
   setSpeed();
   showStatus("Generating speech…");
-  play();
+  player.open(speechUrl(settings.server, current.voice, current.segment.text));
 }
 
 function play() {
@@ -72,14 +74,8 @@ function play() {
 function stop(error = "") {
   reading?.segments.return().catch(console.warn);
   reading = null;
-  unload();
+  player.close();
   showStatus(error, Boolean(error));
-}
-
-/** Also closes the connection, so the server stops generating. */
-function unload() {
-  audio.removeAttribute("src");
-  audio.load();
 }
 
 function showStatus(message, isError = false) {
@@ -89,6 +85,7 @@ function showStatus(message, isError = false) {
   const loaded = audio.hasAttribute("src");
   $("toggle").textContent = loaded && !audio.paused ? "Pause" : "Play";
   $("toggle").disabled = !loaded;
+  $("back").disabled = !reading?.segment;
   $("next").disabled = !reading?.segment?.hasNext;
   $("stop").disabled = !reading;
 }
@@ -119,15 +116,32 @@ function renderVoices() {
 }
 
 $("toggle").onclick = () => (audio.paused ? play() : audio.pause());
-$("next").onclick = () => next();
+$("next").onclick = () => move("next");
+// `detail` counts the clicks made in a row, and is 0 for the keyboard.
+$("back").onclick = ({ detail }) => {
+  const isDouble = detail > 0 && detail % 2 === 0;
+  if (isDouble && reading.segment.hasPrevious) move("previous");
+  else player.rewind();
+};
 $("stop").onclick = () => stop();
 
-$("speed").value = settings.speed;
-$("speed").onchange = () => {
-  settings.speed = Number($("speed").value);
+function changeSpeed(change) {
+  // Rounded because adding decimals is not exact: 1.1 + 0.05 is 1.1500000000000001.
+  settings.speed = Math.round((settings.speed + change) * 100) / 100;
   chrome.storage.local.set({ speed: settings.speed });
   setSpeed();
-};
+  showSpeed();
+}
+
+function showSpeed() {
+  $("speed").textContent = `${settings.speed}×`;
+  $("slower").disabled = settings.speed <= MIN_SPEED;
+  $("faster").disabled = settings.speed >= MAX_SPEED;
+}
+
+$("slower").onclick = () => changeSpeed(-SPEED_STEP);
+$("faster").onclick = () => changeSpeed(SPEED_STEP);
+showSpeed();
 
 $("server").value = settings.server;
 $("settings").onsubmit = async (event) => {

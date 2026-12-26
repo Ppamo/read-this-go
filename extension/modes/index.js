@@ -14,13 +14,15 @@ import { selection } from "./selection.js";
  *   a `text`, the side panel also shows it in its text box.
  * @property {(data: object) => AsyncGenerator<Segment>} read Runs in the side panel.
  *   It is asked for a segment when the one before it ends or the user skips it, so
- *   it can mark on the page what is being read. Clean up in a `finally` block: it
+ *   it can mark on the page what is being read. `yield` returns "next", or "previous"
+ *   if the user goes back, which needs `hasPrevious`. Clean up in a `finally` block: it
  *   runs at the end and when the user stops. Errors stop the reading and are shown.
  *
  * @typedef {object} Segment
  * @property {string} text What to read.
  * @property {string} [label] Shown while it is read, such as "Paragraph 2 of 9".
  * @property {boolean} [hasNext] Whether the user can skip to another segment.
+ * @property {boolean} [hasPrevious] Whether the user can go back to another segment.
  */
 
 /** @type {Mode[]} */

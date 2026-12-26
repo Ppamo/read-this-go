@@ -55,11 +55,11 @@ Add a [Piper voice](https://huggingface.co/rhasspy/piper-voices) to `VOICES` in 
 
 Requires Chrome or Chromium 116 or later. See [how to install it](extension/INSTALL.md).
 
-The extension only sends the text and plays the audio that the server streams back.
+The extension only sends the text and plays the audio that the server streams back. It keeps the audio of the current paragraph in memory, so **Back** does not generate it again.
 
 To read text, select it, right-click, and choose a voice under **Read-This**. For other sources, click the extension's icon and paste the text into the side panel. Closing the panel stops the reading.
 
-To read a page from a given point, right-click on a paragraph and choose a voice under **Read from here in…**. The extension highlights that paragraph, reads it, and moves on to the next one until the end. **Next** in the side panel skips the current paragraph. If the page marks its main content (`<main>` or a single `<article>`), only that is read. Menus, sidebars, and footers are left out, unless you start in one of them. Hidden text is never read.
+To read a page from a given point, right-click on a paragraph and choose a voice under **Read from here in…**. The extension highlights that paragraph, reads it, and moves on to the next one until the end. **Next** in the side panel skips the current paragraph. **Back** starts it again, and a double click goes to the previous one. If the page marks its main content (`<main>` or a single `<article>`), only that is read. Menus, sidebars, and footers are left out, unless you start in one of them. Hidden text is never read.
 
 Chrome does not tell extensions which paragraph was right-clicked, so a small script (`extension/modes/page-content.js`) runs in every page to remember it. This is why Chrome says that the extension can read and change data on all websites. The script sends nothing until you choose a voice.
 
@@ -69,7 +69,7 @@ If the server cannot be reached from a Mac, allow the browser under System Setti
 
 ### Adding a reading mode
 
-Each way of getting text is a module in `extension/modes/`: `selection.js` reads the selected text, and `page.js` a page by paragraphs, from the one that was right-clicked. A mode says where its menu items appear, and gives the side panel one segment of text at a time. The panel takes care of the audio, the speed, and the Pause, Next, and Stop buttons.
+Each way of getting text is a module in `extension/modes/`: `selection.js` reads the selected text, and `page.js` a page by paragraphs, from the one that was right-clicked. A mode says where its menu items appear, and gives the side panel one segment of text at a time. The panel takes care of the audio, the speed, and the Back, Pause, Next, and Stop buttons.
 
 ```js
 export const title = {

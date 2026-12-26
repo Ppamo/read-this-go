@@ -7,6 +7,8 @@ button, select { font: inherit; min-height: 34px; padding: 4px 10px; }
 .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 #voices button, .wide { flex: 1; }
 .wide { min-width: 80px; }
+#speed { min-width: 3em; text-align: center; font-variant-numeric: tabular-nums; }
+audio { width: 100%; flex-shrink: 0; }
 p { margin: 0; min-height: 1.4em; }
 .error { color: light-dark(#b00020, #ff8a8a); }
 form { display: grid; gap: 6px; padding-top: 8px; }

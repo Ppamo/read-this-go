@@ -17,7 +17,7 @@ Open <http://monet.ppamo:5002> in the browser. If the voice test page does not l
 ## Use
 
 - **Text on a page:** select it, right-click, and choose a voice under **Read This**.
-- **A page, from a paragraph to the end:** right-click on the paragraph and choose a voice under **Read from here in…**. The current paragraph is highlighted. **Next**, in the side panel, skips to the following one.
+- **A page, from a paragraph to the end:** right-click on the paragraph and choose a voice under **Read from here in…**. The current paragraph is highlighted. **Next**, in the side panel, skips to the following one. **Back** starts the paragraph again, and a double click goes to the previous one.
 - **Any other text:** click the extension's icon, paste the text, and choose a voice.
 
 **Stop**, or closing the side panel, ends the reading.

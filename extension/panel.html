@@ -13,20 +13,18 @@
     <div id="voices" class="row"></div>
 
     <div class="row controls">
+      <button id="back" title="Click: start again. Double-click: previous paragraph.">Back</button>
       <button id="toggle" class="wide">Play</button>
       <button id="next" title="Skip to the next paragraph">Next</button>
       <button id="stop">Stop</button>
-      <label>Speed
-        <select id="speed">
-          <option value="0.75">0.75×</option>
-          <option value="1">1×</option>
-          <option value="1.25">1.25×</option>
-          <option value="1.5">1.5×</option>
-          <option value="1.75">1.75×</option>
-          <option value="2">2×</option>
-        </select>
-      </label>
+      <div class="row" role="group" aria-label="Speed">
+        <span>Speed</span>
+        <button id="slower" aria-label="Slower">−</button>
+        <output id="speed"></output>
+        <button id="faster" aria-label="Faster">+</button>
+      </div>
     </div>
+    <audio id="audio" controls controlslist="nodownload noplaybackrate"></audio>
     <p id="status" role="status"></p>
 
     <details>

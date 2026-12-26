@@ -24,6 +24,7 @@ export const page = {
     });
     closed.catch(() => {}); // it may close while nothing waits for an answer
     let answer;
+    let direction = "next";
     port.onMessage.addListener((segment) => {
       answered = true;
       answer(segment);
@@ -33,10 +34,10 @@ export const page = {
       while (true) {
         const segment = await Promise.race([closed, new Promise((resolve) => {
           answer = resolve;
-          port.postMessage("next");
+          port.postMessage(direction);
         })]);
         if (!segment) return;
-        yield segment;
+        direction = yield segment;
       }
     } finally {
       port.disconnect(); // the page then removes the highlight
