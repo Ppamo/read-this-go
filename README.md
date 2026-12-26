@@ -54,11 +54,7 @@ Add a [Piper voice](https://huggingface.co/rhasspy/piper-voices) to `VOICES` in 
 
 ## Extension
 
-Requires Chrome or Chromium 116 or later. On each machine:
-
-1. Copy the `extension` folder to a permanent location.
-2. Open `chrome://extensions` and turn on **Developer mode**.
-3. Click **Load unpacked** and choose the folder.
+Requires Chrome or Chromium 116 or later. See [how to install it](extension/INSTALL.md).
 
 The extension only sends the text and plays the audio that the server streams back.
 

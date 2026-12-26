@@ -1,0 +1,36 @@
+# Install Piper Reader
+
+The steps are the same in Chrome and Chromium, version 116 or later.
+
+## Before you start
+
+Open <http://monet.ppamo:5002> in the browser. If the voice test page does not load, fix the network or the server first.
+
+## Install
+
+1. Copy this `extension` folder to a permanent place on the machine, such as `~/piper-reader`. The browser loads it from there every time, so do not move or delete it.
+2. Open `chrome://extensions`. The address is the same in Chromium.
+3. Turn on **Developer mode**, at the top right.
+4. Click **Load unpacked** and choose the folder that contains `manifest.json`.
+5. Optional: click the puzzle icon in the toolbar and pin **Piper Reader**.
+
+## Use
+
+- **Text on a page:** select it, right-click, and choose a voice under **Piper Reader**.
+- **Any other text:** click the extension's icon, paste the text, and choose a voice.
+
+Closing the side panel stops the reading.
+
+## Update
+
+1. Replace the contents of the folder with the new version.
+2. In `chrome://extensions`, click the reload icon on **Piper Reader**.
+
+## Problems
+
+| Problem | Solution |
+|---|---|
+| "Manifest file is missing" | Choose the folder that contains `manifest.json`, not the one above it. |
+| No voices in the menu | Click the extension's icon to load them again, and check that the test page opens. |
+| "Cannot reach the TTS server" | Check the address under **Settings** in the side panel: `http://monet.ppamo:5002`. |
+| Only fails on a Mac | Allow the browser in System Settings > Privacy & Security > Local Network. |
