@@ -4,12 +4,15 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The expected IDs were generated with piper-tts 1.9.2 (Python). They must
@@ -45,27 +48,41 @@ func TestPhonemeIDsMatchPiper(t *testing.T) {
 }
 
 func TestWAV(t *testing.T) {
-	samples := appendNormalized(nil, []float32{0, 0.25, -0.5})
+	samples := normalize([]float32{0, 0.25, -0.5})
 	if want := []int16{0, 16383, -32767}; !reflect.DeepEqual(samples, want) {
 		t.Errorf("samples = %v, want %v", samples, want)
 	}
-	if got := appendNormalized(nil, []float32{0, 0}); !reflect.DeepEqual(got, []int16{0, 0}) {
+	if got := normalize([]float32{0, 0}); !reflect.DeepEqual(got, []int16{0, 0}) {
 		t.Errorf("silence = %v", got)
 	}
-	wav := encodeWAV(samples, 22050)
-	if len(wav) != 50 || string(wav[:4]) != "RIFF" || string(wav[36:40]) != "data" {
-		t.Errorf("bad WAV: %q", wav)
-	}
-	if rate := binary.LittleEndian.Uint32(wav[24:]); rate != 22050 {
-		t.Errorf("sample rate = %d", rate)
+	for size, riff := range map[uint32]uint32{6: 42, unknownSize: unknownSize} {
+		h := wavHeader(22050, size)
+		number := func(at int) uint32 { return binary.LittleEndian.Uint32(h[at:]) }
+		if len(h) != 44 || string(h[:4]) != "RIFF" || string(h[36:40]) != "data" ||
+			number(4) != riff || number(24) != 22050 || number(40) != size {
+			t.Errorf("bad header for %d bytes: %q", size, h)
+		}
 	}
 }
 
-type fakeVoice struct{}
+// fakeVoice returns one sample per byte of text. If gate is set, every
+// synthesis waits for a value from it.
+type fakeVoice struct{ gate chan struct{} }
 
 func (fakeVoice) info() voiceInfo { return voiceInfo{ID: "fake", Language: "en-US"} }
-func (fakeVoice) synthesize(_ context.Context, text string, scale float32) ([]byte, error) {
-	return []byte(text), nil
+func (fakeVoice) sampleRate() int { return 22050 }
+func (v fakeVoice) synthesize(ctx context.Context, text string, _ float32) ([]int16, error) {
+	if v.gate != nil {
+		select {
+		case <-v.gate:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	if strings.Contains(text, "fail") {
+		return nil, errors.New("failed")
+	}
+	return make([]int16, len(text)), nil
 }
 
 func TestHTTP(t *testing.T) {
@@ -79,17 +96,64 @@ func TestHTTP(t *testing.T) {
 		{"GET", "/other", "", http.StatusNotFound, ""},
 		{"GET", "/health", "", http.StatusOK, "healthy"},
 		{"GET", "/voices", "", http.StatusOK, `[{"id":"fake"`},
-		{"POST", "/synthesize", `{"text":"hi","voice":"fake"}`, http.StatusOK, "hi"},
+		{"POST", "/synthesize", `{"text":"hi","voice":"fake"}`, http.StatusOK, "data\x04\x00\x00\x00"},
 		{"POST", "/synthesize", `{"text":"hi","voice":"other"}`, http.StatusBadRequest, "unknown voice"},
 		{"POST", "/synthesize", `{"text":" ","voice":"fake"}`, http.StatusBadRequest, "text is required"},
 		{"POST", "/synthesize", `{"text":"hi","voice":"fake","length_scale":0}`, http.StatusBadRequest, "length_scale"},
+		{"POST", "/synthesize", `{"text":"One. This will fail.","voice":"fake"}`, http.StatusInternalServerError, "synthesis failed"},
 		{"POST", "/synthesize", `nope`, http.StatusBadRequest, "invalid JSON"},
 		{"GET", "/synthesize", "", http.StatusMethodNotAllowed, ""},
+		{"GET", "/speech?voice=fake&text=hi", "", http.StatusOK, "data\xff\xff\xff\xff\x00\x00\x00\x00"},
+		{"GET", "/speech?voice=other&text=hi", "", http.StatusBadRequest, "unknown voice"},
+		{"GET", "/speech?voice=fake", "", http.StatusBadRequest, "text is required"},
+		{"GET", "/speech?voice=fake&text=hi&length_scale=x", "", http.StatusBadRequest, "length_scale"},
+		{"GET", "/speech?voice=fake&text=hi&length_scale=NaN", "", http.StatusBadRequest, "length_scale"},
+		{"GET", "/speech?voice=fake&text=fail", "", http.StatusInternalServerError, "synthesis failed"},
 	} {
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, httptest.NewRequest(c.method, c.path, strings.NewReader(c.body)))
 		if w.Code != c.status || !strings.Contains(w.Body.String(), c.contains) {
 			t.Errorf("%s %s %s = %d %q", c.method, c.path, c.body, w.Code, w.Body)
 		}
+	}
+}
+
+func TestStreamSendsAudioWhileGenerating(t *testing.T) {
+	gate := make(chan struct{})
+	server := httptest.NewUnstartedServer(newHandler([]fakeVoice{{gate}}))
+	server.Config.ReadTimeout = 50 * time.Millisecond
+	server.Start()
+	defer server.Close()
+
+	go func() { gate <- struct{}{} }()
+	response, err := http.Get(server.URL + "/speech?voice=fake&text=One.+Two.+Three.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	first := make([]byte, 44+len("One.")*bytesPerSample)
+	if _, err := io.ReadFull(response.Body, first); err != nil {
+		t.Fatal(err)
+	}
+	// "One." has arrived and the rest is not generated yet. The response must
+	// also outlive the server's read timeout.
+	time.Sleep(150 * time.Millisecond)
+	go func() { gate <- struct{}{}; gate <- struct{}{} }()
+	rest, err := io.ReadAll(response.Body)
+	if want := len("Two.Three.") * bytesPerSample; err != nil || len(rest) != want {
+		t.Errorf("rest = %d bytes, %v; want %d", len(rest), err, want)
+	}
+}
+
+func TestStreamBreaksIfAChunkFails(t *testing.T) {
+	server := httptest.NewServer(newHandler([]fakeVoice{{}}))
+	defer server.Close()
+	response, err := http.Get(server.URL + "/speech?voice=fake&text=One.+This+will+fail.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	if _, err := io.ReadAll(response.Body); err == nil {
+		t.Error("a truncated stream looks complete")
 	}
 }

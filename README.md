@@ -21,7 +21,7 @@ The build also runs the Go tests, which need the libraries and voices inside the
 
 ### Test page
 
-Open `http://monet.ppamo:5002` in a browser to try the voices: write a text, choose a voice and speed, or compare all voices with the same text.
+Open `http://monet.ppamo:5002` in a browser to try the voices: write a text and listen to it with any voice and speed, or compare all voices with the same text.
 
 ### API
 
@@ -29,7 +29,8 @@ Open `http://monet.ppamo:5002` in a browser to try the voices: write a text, cho
 |---|---|
 | `GET /` | Test page |
 | `GET /voices` | JSON list of voices: `id`, `name`, `language`, `language_name`, `country`, `quality` |
-| `POST /synthesize` | WAV audio. JSON body: `text`, `voice` (an `id`), and optional `length_scale` (1 is normal, 0.5 is twice as fast) |
+| `GET /speech` | WAV audio, sent while it is generated. Query: `text`, `voice` (an `id`), and optional `length_scale` (1 is normal, 0.5 is twice as fast) |
+| `POST /synthesize` | A complete WAV file, sent once it is all generated. JSON body with the same fields |
 | `GET /health` | 200 once every voice is loaded |
 
 ```sh
@@ -37,7 +38,15 @@ curl -d '{"text": "Hola, esta es una prueba.", "voice": "es_MX-claude-high"}' \
   -o test.wav http://monet.ppamo:5002/synthesize
 ```
 
-Requests are synthesized one at a time, because each uses all the CPUs the container is allowed. If you change `cpus` in `compose.yaml`, change `TTS_THREADS` too.
+To listen to a text of any length, a client only needs an audio element:
+
+```html
+<audio autoplay src="http://monet.ppamo:5002/speech?voice=es_MX-claude-high&text=Hola"></audio>
+```
+
+The server splits the text into sentences, and long sentences into clauses, and sends the audio of each as soon as it is ready. It stops generating when the client disconnects, and waits when the client pauses. The text travels in the address, which can have up to about 1 MB. A streamed WAV does not state its length, so use `POST /synthesize` to save a file.
+
+Chunks are synthesized one at a time, because each uses all the CPUs the container is allowed. Simultaneous clients take turns. If you change `cpus` in `compose.yaml`, change `TTS_THREADS` too.
 
 ### Adding a voice
 
@@ -51,14 +60,10 @@ Requires Chrome or Chromium 116 or later. On each machine:
 2. Open `chrome://extensions` and turn on **Developer mode**.
 3. Click **Load unpacked** and choose the folder.
 
+The extension only sends the text and plays the audio that the server streams back.
+
 To read text, select it, right-click, and choose a voice under **Piper Reader**. For other sources, click the extension's icon and paste the text into the side panel. Closing the panel stops the reading.
 
 The extension reads the available voices from the server when the browser starts and when the side panel opens. If the server's address changes, set it under **Settings** in the side panel. To change the default for new installs, edit `extension/config.js` and `host_permissions` in `extension/manifest.json`.
 
 If the server cannot be reached from a Mac, allow the browser under System Settings > Privacy & Security > Local Network.
-
-## Tests
-
-```sh
-node --test tests/*.test.mjs
-```

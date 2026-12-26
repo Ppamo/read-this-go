@@ -139,8 +139,10 @@ func loadVoice(model string, threads int) (*voice, error) {
 
 func (v *voice) info() voiceInfo { return v.voiceInfo }
 
-// synthesize returns a WAV file. It stops between sentences if ctx is canceled.
-func (v *voice) synthesize(ctx context.Context, text string, lengthScale float32) ([]byte, error) {
+func (v *voice) sampleRate() int { return v.config.Audio.SampleRate }
+
+// synthesize returns 16-bit samples. It stops between sentences if ctx is canceled.
+func (v *voice) synthesize(ctx context.Context, text string, lengthScale float32) ([]int16, error) {
 	sentences, err := v.config.phonemeIDs(text)
 	if err != nil {
 		return nil, err
@@ -150,15 +152,17 @@ func (v *voice) synthesize(ctx context.Context, text string, lengthScale float32
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		if samples, err = v.infer(samples, ids, lengthScale); err != nil {
+		audio, err := v.infer(ids, lengthScale)
+		if err != nil {
 			return nil, err
 		}
+		samples = append(samples, audio...)
 	}
-	return encodeWAV(samples, v.config.Audio.SampleRate), nil
+	return samples, nil
 }
 
-// infer appends the audio of one sentence to samples.
-func (v *voice) infer(samples []int16, ids []int64, lengthScale float32) ([]int16, error) {
+// infer returns the audio of one sentence.
+func (v *voice) infer(ids []int64, lengthScale float32) ([]int16, error) {
 	input, err := ort.NewTensor(ort.NewShape(1, int64(len(ids))), ids)
 	if err != nil {
 		return nil, err
@@ -197,7 +201,7 @@ func (v *voice) infer(samples []int16, ids []int64, lengthScale float32) ([]int1
 	if !ok {
 		return nil, fmt.Errorf("unexpected output type %T", outputs[0])
 	}
-	return appendNormalized(samples, audio.GetData()), nil
+	return normalize(audio.GetData()), nil
 }
 
 func firstError(errs ...error) error {

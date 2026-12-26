@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Piper Reader",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Reads selected or pasted text aloud using a Piper TTS server on the local network.",
   "minimum_chrome_version": "116",
   "permissions": ["activeTab", "contextMenus", "scripting", "sidePanel", "storage"],

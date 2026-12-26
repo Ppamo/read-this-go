@@ -1,6 +1,6 @@
-:root { color-scheme: light dark; --accent: light-dark(#1a5fb4, #8ab8f5); --line: light-dark(#ccc, #555); }
+:root { color-scheme: light dark; }
 * { box-sizing: border-box; }
-body { margin: 0; padding: 12px; height: 100vh; display: flex; flex-direction: column; gap: 10px; font: 14px/1.4 system-ui, sans-serif; }
+body { margin: 0; padding: 12px; display: flex; flex-direction: column; gap: 10px; font: 14px/1.4 system-ui, sans-serif; }
 textarea, input { width: 100%; font: inherit; padding: 6px; }
 textarea { resize: vertical; flex-shrink: 0; }
 button, select { font: inherit; min-height: 34px; padding: 4px 10px; }
@@ -9,8 +9,4 @@ button, select { font: inherit; min-height: 34px; padding: 4px 10px; }
 .wide { min-width: 80px; }
 p { margin: 0; min-height: 1.4em; }
 .error { color: light-dark(#b00020, #ff8a8a); }
-ol { list-style: none; margin: 0; padding: 0; flex: 1; min-height: 60px; overflow-y: auto; border-top: 1px solid var(--line); }
-li button { width: 100%; text-align: start; background: none; border: 0; border-inline-start: 3px solid transparent; color: inherit; cursor: pointer; overflow-wrap: anywhere; }
-li button:hover { background: color-mix(in srgb, currentColor 8%, transparent); }
-li button[aria-current] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, transparent); }
 form { display: grid; gap: 6px; padding-top: 8px; }

@@ -33,7 +33,7 @@
     </label>
   </div>
   <div class="row">
-    <button id="one">Synthesize</button>
+    <button id="one">Listen</button>
     <button id="all" type="button">Compare all voices</button>
   </div>
 </form>
@@ -69,41 +69,52 @@ async function synthesize(voice, text, speed) {
     body: JSON.stringify({ text, voice: voice.id, length_scale: 1 / speed }),
   });
   const audio = await response.blob();
-  return { voice, text, speed, audio, seconds: (performance.now() - start) / 1000 };
+  return { audio, seconds: (performance.now() - start) / 1000 };
 }
 
-function addResult({ voice, text, speed, audio, seconds }, autoplay) {
+function addResult(voice, text, speed) {
   const article = document.createElement("article");
   const title = document.createElement("strong");
   title.textContent = label(voice);
   const details = document.createElement("small");
-  details.textContent = `Speed ${speed}×, generated in ${seconds.toFixed(2)} s`;
+  details.textContent = `Speed ${speed}×`;
   const quote = document.createElement("p");
   quote.textContent = text.length > 200 ? `${text.slice(0, 200)}…` : text;
   const player = document.createElement("audio");
   player.controls = true;
-  player.autoplay = autoplay;
-  player.onloadedmetadata = () => {
-    details.textContent += `, ${player.duration.toFixed(1)} s of audio`;
-  };
   // Play one result at a time.
   player.onplay = () => document.querySelectorAll("audio").forEach((other) => {
     if (other !== player) other.pause();
   });
-  player.src = URL.createObjectURL(audio);
   article.append(title, details, quote, player);
   $("results").prepend(article);
+  return { player, details };
 }
 
-async function run(selected) {
-  const text = $("text").value.trim();
-  const speed = Number($("speed").value);
-  if (!text) return $("form").reportValidity();
+// Plays while the server is still generating, as the extension does.
+function listen(voice, text, speed) {
+  const { player, details } = addResult(voice, text, speed);
+  const start = performance.now();
+  player.addEventListener("playing", () => {
+    details.textContent += `, started after ${((performance.now() - start) / 1000).toFixed(2)} s`;
+  }, { once: true });
+  player.onerror = () => setStatus(`Cannot play ${voice.name}: the server failed or cannot be reached.`, true);
+  player.src = `speech?${new URLSearchParams({ voice: voice.id, text, length_scale: 1 / speed })}`;
+  player.play().catch(() => {}); // onerror reports failures
+}
+
+// Generates complete files, to measure each voice.
+async function compare(text, speed) {
   setBusy(true);
   try {
-    for (const voice of selected) {
+    for (const voice of voices) {
       setStatus(`Generating with ${voice.name}…`);
-      addResult(await synthesize(voice, text, speed), selected.length === 1);
+      const { audio, seconds } = await synthesize(voice, text, speed);
+      const { player, details } = addResult(voice, text, speed);
+      player.onloadedmetadata = () => {
+        details.textContent += `, generated in ${seconds.toFixed(2)} s, ${player.duration.toFixed(1)} s of audio`;
+      };
+      player.src = URL.createObjectURL(audio);
     }
     setStatus("");
   } catch (error) {
@@ -113,12 +124,21 @@ async function run(selected) {
   }
 }
 
+// Calls action with the form's values, if there is a text.
+function submit(action) {
+  const text = $("text").value.trim();
+  if (!text) return $("form").reportValidity();
+  setStatus("");
+  action(text, Number($("speed").value));
+}
+
 $("speed").oninput = () => ($("speed-value").textContent = `${$("speed").value}×`);
 $("form").onsubmit = (event) => {
   event.preventDefault();
-  run(voices.filter(({ id }) => id === $("voice").value));
+  const voice = voices.find(({ id }) => id === $("voice").value);
+  submit((text, speed) => listen(voice, text, speed));
 };
-$("all").onclick = () => run(voices);
+$("all").onclick = () => submit(compare);
 
 setBusy(true);
 try {
