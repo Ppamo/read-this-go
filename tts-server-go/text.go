@@ -21,26 +21,40 @@ const (
 
 var invisible = strings.NewReplacer("\u00AD", "", "\u200B", "", "\u2060", "", "\uFEFF", "", "\r\n", "\n", "\r", "\n")
 
+// abbreviations never end a sentence.
 var abbreviations = map[string]bool{
 	"Sr.": true, "Sra.": true, "Srta.": true, "Dr.": true, "Dra.": true, "Ud.": true, "Uds.": true,
 	"Lic.": true, "Ing.": true, "Prof.": true, "EE.": true, "pág.": true, "art.": true, "núm.": true,
 	"Mr.": true, "Mrs.": true, "Ms.": true, "Jr.": true, "St.": true, "vs.": true, "e.g.": true, "i.e.": true,
+	"p.": true, "ej.": true,
+}
+
+// finalAbbreviations end a sentence unless a lowercase word follows. So does
+// any word with several periods, such as "a.m." or "wait...".
+var finalAbbreviations = map[string]bool{"etc.": true, "UU.": true, "aprox.": true}
+
+type chunk struct {
+	text        string
+	endSentence bool // false if the sentence continues in the next chunk
 }
 
 // splitText divides text into sentences, and long sentences into clauses.
-func splitText(text string) []string {
-	var chunks []string
+func splitText(text string) []chunk {
+	var chunks []chunk
 	sent := 0
 	for _, paragraph := range paragraphs(text) {
 		for _, sentence := range sentences(paragraph) {
 			for len(sentence) > 0 {
 				var head []string
 				head, sentence = cut(sentence, min(maxChunk, firstChunk+sent))
-				chunk := strings.Join(head, " ")
-				if strings.ContainsFunc(chunk, isSpoken) {
-					chunks = append(chunks, chunk)
-					sent += utf8.RuneCountInString(chunk)
+				text := strings.Join(head, " ")
+				if strings.ContainsFunc(text, isSpoken) {
+					chunks = append(chunks, chunk{text: text})
+					sent += utf8.RuneCountInString(text)
 				}
+			}
+			if len(chunks) > 0 {
+				chunks[len(chunks)-1].endSentence = true
 			}
 		}
 	}
@@ -75,7 +89,7 @@ func sentences(words []string) [][]string {
 	var result [][]string
 	start := 0
 	for i, word := range words {
-		if i == len(words)-1 || endsSentence(word) && !startsLower(words[i+1]) {
+		if i == len(words)-1 || endsSentence(word, words[i+1]) {
 			result = append(result, words[start:i+1])
 			start = i + 1
 		}
@@ -83,16 +97,20 @@ func sentences(words []string) [][]string {
 	return result
 }
 
-func endsSentence(word string) bool {
+func endsSentence(word, next string) bool {
+	continues := startsLower(next)
 	word = strings.TrimRight(word, closing)
 	if !strings.HasSuffix(word, ".") {
 		last, _ := utf8.DecodeLastRuneInString(word)
-		return strings.ContainsRune("!?…", last)
+		return !continues && strings.ContainsRune("!?…", last)
 	}
 	word = strings.TrimLeft(word, opening)
 	initial, size := utf8.DecodeRuneInString(word)
 	isInitial := unicode.IsUpper(initial) && word[size:] == "."
-	return !abbreviations[word] && !isInitial
+	if abbreviations[word] || isInitial {
+		return false
+	}
+	return !continues || !finalAbbreviations[word] && strings.Count(word, ".") == 1
 }
 
 func startsLower(word string) bool {

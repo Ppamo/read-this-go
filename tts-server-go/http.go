@@ -14,6 +14,11 @@ import (
 
 const maxBody = 1 << 20
 
+// sentencePause is the silence between sentences, in seconds at normal speed.
+// Voices leave very different silences on their own, some shorter than the one
+// at a comma, so what is missing is added.
+const sentencePause = 0.6
+
 // testPage lets a person try the voices from a browser.
 //
 //go:embed index.html
@@ -152,8 +157,10 @@ func (s server[V]) generate(ctx context.Context, request speechRequest, emit fun
 
 	start := time.Now()
 	var first time.Duration
+	pause := int(sentencePause * request.LengthScale * float32(voice.sampleRate()))
+	quietEnd := 0 // silence at the end of the previous chunk
 	for i, chunk := range chunks {
-		samples, err := s.synthesize(ctx, voice, chunk, request.LengthScale)
+		samples, err := s.synthesize(ctx, voice, chunk.text, request.LengthScale)
 		if err != nil {
 			if ctx.Err() == nil { // else the client left
 				log.Printf("%s: chunk %d of %d: %v", request.Voice, i+1, len(chunks), err)
@@ -163,6 +170,12 @@ func (s server[V]) generate(ctx context.Context, request speechRequest, emit fun
 		if i == 0 {
 			first = time.Since(start)
 		}
+		quietStart, end := silence(samples)
+		if i > 0 && chunks[i-1].endSentence {
+			missing := max(0, pause-quietEnd-quietStart)
+			samples = append(make([]int16, missing), samples...)
+		}
+		quietEnd = end
 		if err := emit(voice, samples); err != nil {
 			return err
 		}

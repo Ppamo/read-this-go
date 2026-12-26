@@ -28,6 +28,20 @@ func normalize(audio []float32) []int16 {
 	return samples
 }
 
+// silence returns how many samples at the start and at the end of the audio
+// are too quiet to hear.
+func silence(samples []int16) (start, end int) {
+	const threshold = 650 // 2% of full volume
+	quiet := func(sample int16) bool { return sample > -threshold && sample < threshold }
+	for start < len(samples) && quiet(samples[start]) {
+		start++
+	}
+	for end < len(samples) && quiet(samples[len(samples)-1-end]) {
+		end++
+	}
+	return start, end
+}
+
 // wavHeader starts a WAV file of mono 16-bit samples. size is in bytes.
 func wavHeader(sampleRate int, size uint32) []byte {
 	riffSize := uint32(unknownSize)

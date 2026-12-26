@@ -65,7 +65,7 @@ func TestWAV(t *testing.T) {
 	}
 }
 
-// fakeVoice returns one sample per byte of text. If gate is set, every
+// fakeVoice returns one loud sample per byte of text. If gate is set, every
 // synthesis waits for a value from it.
 type fakeVoice struct{ gate chan struct{} }
 
@@ -82,7 +82,29 @@ func (v fakeVoice) synthesize(ctx context.Context, text string, _ float32) ([]in
 	if strings.Contains(text, "fail") {
 		return nil, errors.New("failed")
 	}
-	return make([]int16, len(text)), nil
+	samples := make([]int16, len(text))
+	for i := range samples {
+		samples[i] = 1000
+	}
+	return samples, nil
+}
+
+func TestSentencePause(t *testing.T) {
+	s := server[fakeVoice]{voices: map[string]fakeVoice{"fake": {}}, turn: make(chan struct{}, 1)}
+	request := speechRequest{Text: "One. Two, " + strings.Repeat("word ", 30) + "end.", Voice: "fake", LengthScale: 0.5}
+	var added []int
+	err := s.generate(context.Background(), request, func(_ fakeVoice, samples []int16) error {
+		start, _ := silence(samples)
+		added = append(added, start)
+		return nil
+	})
+	// A pause after "One.", shorter at double speed, but none inside the long sentence.
+	if want := []int{0, 6615, 0}; err != nil || !reflect.DeepEqual(added, want) {
+		t.Errorf("silence before each chunk = %v, %v; want %v", added, err, want)
+	}
+	if start, end := silence([]int16{0, -5, 700, 0, -700, 3}); start != 2 || end != 1 {
+		t.Errorf("silence = %d, %d", start, end)
+	}
 }
 
 func TestHTTP(t *testing.T) {
@@ -96,14 +118,14 @@ func TestHTTP(t *testing.T) {
 		{"GET", "/other", "", http.StatusNotFound, ""},
 		{"GET", "/health", "", http.StatusOK, "healthy"},
 		{"GET", "/voices", "", http.StatusOK, `[{"id":"fake"`},
-		{"POST", "/synthesize", `{"text":"hi","voice":"fake"}`, http.StatusOK, "data\x04\x00\x00\x00"},
+		{"POST", "/synthesize", `{"text":"hi","voice":"fake"}`, http.StatusOK, "data\x04\x00\x00\x00\xe8\x03"},
 		{"POST", "/synthesize", `{"text":"hi","voice":"other"}`, http.StatusBadRequest, "unknown voice"},
 		{"POST", "/synthesize", `{"text":" ","voice":"fake"}`, http.StatusBadRequest, "text is required"},
 		{"POST", "/synthesize", `{"text":"hi","voice":"fake","length_scale":0}`, http.StatusBadRequest, "length_scale"},
 		{"POST", "/synthesize", `{"text":"One. This will fail.","voice":"fake"}`, http.StatusInternalServerError, "synthesis failed"},
 		{"POST", "/synthesize", `nope`, http.StatusBadRequest, "invalid JSON"},
 		{"GET", "/synthesize", "", http.StatusMethodNotAllowed, ""},
-		{"GET", "/speech?voice=fake&text=hi", "", http.StatusOK, "data\xff\xff\xff\xff\x00\x00\x00\x00"},
+		{"GET", "/speech?voice=fake&text=hi", "", http.StatusOK, "data\xff\xff\xff\xff\xe8\x03\xe8\x03"},
 		{"GET", "/speech?voice=other&text=hi", "", http.StatusBadRequest, "unknown voice"},
 		{"GET", "/speech?voice=fake", "", http.StatusBadRequest, "text is required"},
 		{"GET", "/speech?voice=fake&text=hi&length_scale=x", "", http.StatusBadRequest, "length_scale"},
@@ -140,7 +162,8 @@ func TestStreamSendsAudioWhileGenerating(t *testing.T) {
 	time.Sleep(150 * time.Millisecond)
 	go func() { gate <- struct{}{}; gate <- struct{}{} }()
 	rest, err := io.ReadAll(response.Body)
-	if want := len("Two.Three.") * bytesPerSample; err != nil || len(rest) != want {
+	pauses := 2 * 13230 // 0.6 s each at 22050 Hz
+	if want := (len("Two.Three.") + pauses) * bytesPerSample; err != nil || len(rest) != want {
 		t.Errorf("rest = %d bytes, %v; want %d", len(rest), err, want)
 	}
 }
