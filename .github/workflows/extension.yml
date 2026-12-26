@@ -1,0 +1,28 @@
+name: Extension
+
+on:
+  push:
+    paths:
+      - extension/**
+      - .github/workflows/extension.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  zip:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Read the version
+        id: manifest
+        run: |
+          version=$(jq -er .version extension/manifest.json)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      # GitHub serves the artifact as a zip, with manifest.json at its root.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: read-this-${{ steps.manifest.outputs.version }}
+          path: extension/
+          if-no-files-found: error
