@@ -3,7 +3,7 @@
 Text-to-speech for the local network, in Spanish and English:
 
 - A Go server in Docker that runs [Piper](https://github.com/OHF-Voice/piper1-gpl) voices, at the top of the repository.
-- `extension/`: a Chrome and Chromium extension that reads selected or pasted text aloud.
+- `extension/`: a Chrome and Chromium extension that reads web pages, and selected or pasted text, aloud.
 
 There is no authentication: anyone on the network can use the server. Do not forward its port to the internet.
 
@@ -59,6 +59,30 @@ The extension only sends the text and plays the audio that the server streams ba
 
 To read text, select it, right-click, and choose a voice under **Read-This**. For other sources, click the extension's icon and paste the text into the side panel. Closing the panel stops the reading.
 
+To read a whole page, right-click on it and choose a voice under **Read all in…**. The extension highlights a paragraph, reads it, and moves on to the next one until the end. **Next** in the side panel skips the current paragraph. If the page marks its main content (`<main>` or a single `<article>`), only that is read. Menus, sidebars, footers, and hidden text are left out.
+
 The extension reads the available voices from the server when the browser starts and when the side panel opens. If the server's address changes, set it under **Settings** in the side panel. To change the default for new installs, edit `extension/config.js` and `host_permissions` in `extension/manifest.json`.
 
 If the server cannot be reached from a Mac, allow the browser under System Settings > Privacy & Security > Local Network.
+
+### Adding a reading mode
+
+Each way of getting text is a module in `extension/modes/`: `selection.js` reads the selected text, and `page.js` a page by paragraphs. A mode says where its menu items appear, and gives the side panel one segment of text at a time. The panel takes care of the audio, the speed, and the Pause, Next, and Stop buttons.
+
+```js
+export const title = {
+  id: "title",
+  title: "Read the title in", // followed by the language and the voice
+  contexts: ["page"],
+  // In the background, when the user picks the menu item.
+  async request(info, tab) {
+    return { text: tab.title };
+  },
+  // In the side panel. Each `yield` waits until its text was read or skipped.
+  async *read({ text }) {
+    yield { text };
+  },
+};
+```
+
+Then add it to the list in `extension/modes/index.js`, which documents the whole interface.

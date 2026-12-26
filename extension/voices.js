@@ -14,6 +14,7 @@ export async function refreshVoices() {
   return voices;
 }
 
+/** Such as "Spanish (Claude)". */
 export function voiceLabel({ name, language_name }) {
-  return `Read in ${language_name} (${name[0].toUpperCase()}${name.slice(1)})`;
+  return `${language_name} (${name[0].toUpperCase()}${name.slice(1)})`;
 }

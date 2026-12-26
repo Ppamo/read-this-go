@@ -16,6 +16,18 @@ export function speechUrl(server, voice, text) {
   return `${server}/speech?${new URLSearchParams({ voice, text })}`;
 }
 
+/** Whether the server rejected an address of speechUrl because nothing in its text can be read. */
+export async function hasNoSpeech(url) {
+  try {
+    const response = await fetch(url);
+    if (response.status === 400) return (await response.text()).trim() === "text is required";
+    await response.body?.cancel();
+  } catch {
+    // The server cannot be reached.
+  }
+  return false;
+}
+
 export async function listVoices(server) {
   let response;
   try {
