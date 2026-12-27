@@ -93,7 +93,7 @@ Requires Chrome or Chromium 116 or later. See [how to install it](extension/INST
 
 The extension only sends the text and plays the audio that the server streams back. It keeps the audio of the current paragraph in memory, so **Back** does not generate it again. Once that audio has arrived, it downloads the next paragraph's, so there is no wait between them.
 
-To read text, select it, right-click, and choose a voice under **Read-This**. For other sources, click the extension's icon and paste the text into the side panel. The clipboard button at the top opens and closes the box for it. Closing the panel stops the reading. Closing the tab that the text came from, or its window, while it is read or paused also closes the panel. Pasted text does not depend on any tab.
+To read text, select it, right-click, and choose a voice under **Read-This**. For other sources, click the extension's icon and paste the text into the side panel. The clipboard button at the top opens and closes the box for it. Closing the panel stops the reading. If another tab is in front, a link at the top of the panel goes back to the one that is being read. Closing the tab that the text came from, or its window, while it is read or paused also closes the panel. Pasted text does not depend on any tab.
 
 To read a page from a given point, right-click on a paragraph and choose a voice under **Read from here in…**. The extension highlights that paragraph, reads it, and moves on to the next one until the end. **Next** in the side panel skips the current paragraph. **Back** starts it again, and a double click goes to the previous one. If the page marks its main content (`<main>` or a single `<article>`), only that is read. Menus, sidebars, and footers are left out, unless you start in one of them. Hidden text is never read.
 
@@ -103,7 +103,7 @@ The extension reads the available voices from the server when the browser starts
 
 ### Asking
 
-The questions and their answers are a chat, in the middle of the side panel. A question can be written in the box at the bottom, or spoken: the microphone pauses the reading and records up to 30 seconds, in Spanish or English. **Finish** sends the recording to the STT server, and the text appears in the box, where it can be corrected. The arrow, or **Enter**, sends the question to the server that answers; **Shift+Enter** begins a new line. **Discard** drops a recording. **Cancel** stops waiting for an answer, and takes the question back to the box, or leaves it in the chat if there is already another one in the box. A question that failed or was cancelled can be tried again from the chat. After a recording, the reading goes on only when its play button is pressed.
+The questions and their answers are a chat, in the middle of the side panel. A question can be written in the box at the bottom, or spoken: the microphone records up to 30 seconds, in Spanish or English. **Finish** sends the recording to the STT server, and the text appears in the box, where it can be corrected. The arrow, or **Enter**, sends the question to the server that answers; **Shift+Enter** begins a new line. **Discard** drops a recording. **Cancel** stops waiting for an answer, and takes the question back to the box, or leaves it in the chat if there is already another one in the box. A question that failed or was cancelled can be tried again from the chat. Beginning to write or to record pauses the reading, which goes on only when its play button is pressed.
 
 These go with each question:
 
@@ -116,7 +116,7 @@ Nothing is sent to the model until the question is sent.
 
 The chat shows the last 50 questions that were answered. They are kept in memory, also when the side panel closes, and all the windows share them. They are lost when the browser closes, or with **New chat**. Questions that failed or were cancelled are lost when the panel closes.
 
-**Play**, under each answer, reads it aloud at the same speed as the rest, with a voice for the language it is written in. If that is not clear, as in very short answers, it uses the language chosen for the questions. The reading pauses, and keeps its place until its own play button is pressed.
+Each answer is read aloud when it arrives, and again with the **Play** under it, at the same speed as the rest, with a voice for the language it is written in. If that is not clear, as in very short answers, it uses the language chosen for the questions. The reading pauses, and keeps its place until its own play button is pressed.
 
 Chrome does not ask for permission to use the microphone in a side panel. The first time, the extension opens a page in a tab to ask for it.
 
@@ -144,7 +144,7 @@ Three more options in the settings apply as soon as they are changed:
 |---|---|---|
 | **Preload the next paragraph** | On | Without it, the audio of each paragraph is requested when the one before it ends |
 | **Pause between paragraphs (seconds)** | 0.6 | From 0 to 10, at any speed. It is a minimum: the pause is longer if the audio is not ready by then. The short silence that voices leave at the start and end is added to it. **Next** and **Back** do not wait |
-| **Read the answers aloud when they arrive** | Off | It pauses the reading, if it is going on |
+| **Read the answers aloud when they arrive** | On | It pauses the reading, if it is going on. Without it, an answer is read when its **Play** is pressed |
 
 ### Adding a reading mode
 

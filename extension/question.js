@@ -11,6 +11,7 @@ export class Question {
   #current;
   #changed;
   #chat;
+  #blank = true; // the box
   #state = "idle"; // or "opening" the microphone, "recording", "transcribing", "asking"
   #recorder = null;
   #asked = null; // the message that waits for its answer
@@ -24,11 +25,12 @@ export class Question {
   /**
    * `settings` has what Chat needs, the addresses `sttServer` and `answerServer`,
    * whether to send the `neighbours`, and whether to read the answers aloud when
-   * they arrive, `readAnswers`. `current` returns what was read last, or null: call contextChanged() when it changes. `changed` is called when the
-   * state changes, or an answer begins or ceases to be read aloud, to pause and
-   * resume the reading.
+   * they arrive, `readAnswers`. `current` returns what was read last, or null:
+   * call contextChanged() when it changes. `writing` is called when the person
+   * begins to write, to pause the reading. `changed` is called when the state
+   * changes, or an answer begins or ceases to be read aloud, for the same.
    */
-  constructor(settings, current, changed) {
+  constructor(settings, current, writing, changed) {
     this.#settings = settings;
     this.#current = current;
     this.#changed = changed;
@@ -58,8 +60,10 @@ export class Question {
       this.#send();
     };
     $("question").oninput = ({ target }) => {
+      const begins = this.#blank && target.value.trim();
       this.#context = target.value.trim() ? this.#context ?? this.#current() : null;
       this.#render();
+      if (begins) writing();
     };
     this.#render();
     this.#watchPermission();
@@ -252,7 +256,8 @@ export class Question {
     $("discard").hidden = idle;
     $("discard").textContent = asking ? "Cancel" : "Discard";
     $("ask").hidden = !idle;
-    $("ask").disabled = !$("question").value.trim();
+    this.#blank = !$("question").value.trim();
+    $("ask").disabled = this.#blank;
     $("question-options").hidden = this.#transcribes; // there is no room, and they cannot change
     $("new-chat").disabled = asking;
     this.#chat.allow({ play: !this.#transcribes, retry: idle });

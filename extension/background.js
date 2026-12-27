@@ -40,6 +40,6 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   const data = await modes.find(({ id }) => id === modeId).request(info, tab);
   // The panel may still be loading, so hand the request over through storage.
   await chrome.storage.session.set({
-    request: { id: crypto.randomUUID(), windowId: tab.windowId, mode: modeId, voice, data },
+    request: { id: crypto.randomUUID(), windowId: tab.windowId, mode: modeId, voice, data: { ...data, title: tab.title } },
   });
 });

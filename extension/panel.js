@@ -19,7 +19,7 @@ const DEFAULT_SETTINGS = {
   language: languages[0].id, // of the questions
   neighbours: true, // send them with the questions
   remembered: 3, // answers, to send them with the next question
-  readAnswers: false, // aloud, as soon as they arrive
+  readAnswers: true, // aloud, as soon as they arrive
   speed: 1,
   preload: true,
   pause: 0.6, // seconds between paragraphs, at any speed
@@ -30,18 +30,24 @@ const $ = (id) => document.getElementById(id);
 const settings = await chrome.storage.local.get(DEFAULT_SETTINGS);
 const { id: windowId } = await chrome.windows.getCurrent();
 let voices = await cachedVoices();
+let activeTab = (await chrome.tabs.query({ active: true, windowId }))[0]?.id; // in this window
 
-// What is being read: { segments, voice, tabId, url, segment, direction, heard }. Null when stopped.
+// What is being read: { segments, voice, tabId, url, title, segment, direction, heard }. Null when stopped.
 let reading = null;
 
 // What was read last, also after it stops, for the questions: { label, paragraph, previous, next, url }.
 let context = null;
 
+// Whether the reading waits for the person to go on with it, also if nothing
+// sounded when it was held, as between two paragraphs.
+let held = false;
+
 const audio = $("audio");
 // The keyboard and the headphones can also start it.
 audio.onplay = () => {
-  if (question.listening) audio.pause();
-  else question.quiet();
+  if (question.listening) return audio.pause();
+  held = false;
+  question.quiet();
 };
 audio.onwaiting = () => showStatus("Generating speech…");
 audio.onplaying = () => {
@@ -58,20 +64,27 @@ const player = new Player(audio, {
   failed: () => stop("The TTS server could not be reached, or it failed to read the text."),
 });
 
-// The reading waits while the person speaks, or an answer is read, and goes on
-// only when they press Play. The next paragraph is not preloaded until then.
-const question = new Question(settings, () => context, () => {
-  if (question.listening || question.speaking) audio.pause();
+// The reading waits when the person begins to speak or to write, or an answer is
+// read, and goes on only when they press Play. While they speak or listen to the
+// answer, the next paragraph is not preloaded.
+const question = new Question(settings, () => context, hold, () => {
+  if (question.listening || question.speaking) hold();
   if (question.busy) player.stopPreloading();
   else preloadNext();
   updateButtons();
 });
 
+function hold() {
+  held = Boolean(reading);
+  audio.pause();
+}
+
 /** Reads what a mode finds, one segment after another. See modes/index.js. */
 function read(mode, data, voice) {
   question.quiet();
   stop();
-  reading = { segments: mode.read(data), voice, tabId: data.tabId, url: data.url, segment: null, heard: false };
+  held = false;
+  reading = { segments: mode.read(data), voice, tabId: data.tabId, url: data.url, title: data.title, segment: null, heard: false };
   move("next");
 }
 
@@ -119,7 +132,7 @@ function preloadNext() {
 }
 
 function play() {
-  if (question.listening || question.speaking) return showStatus("Paused");
+  if (held || question.listening || question.speaking) return showStatus("Paused");
   audio.play().catch((error) => {
     // Autoplay was blocked: wait for the user to press Play.
     if (error.name === "NotAllowedError") showStatus("Paused");
@@ -150,6 +163,14 @@ function updateButtons() {
   $("back").disabled = !reading?.segment;
   $("next").disabled = !reading?.segment?.hasNext;
   $("stop").disabled = !reading;
+  updateReturn();
+}
+
+/** Offers to go back to the tab that is being read, if another one is in front. Pasted text has none. */
+function updateReturn() {
+  const { tabId, title, url } = reading ?? {};
+  $("return").hidden = !tabId || !activeTab || tabId === activeTab;
+  $("return").querySelector("span").textContent = `Back to ${title || (url && new URL(url).host) || "what is being read"}`;
 }
 
 // The default rate is the one used after a new text is loaded.
@@ -168,6 +189,17 @@ function handleRequest(request) {
   read(modes.find(({ id }) => id === mode), data, voice);
 }
 
+// The tab may have been moved to another window.
+$("return").onclick = async () => {
+  const tab = await chrome.tabs.update(reading.tabId, { active: true });
+  chrome.windows.update(tab.windowId, { focused: true });
+};
+chrome.tabs.onActivated.addListener((active) => {
+  if (active.windowId !== windowId) return;
+  activeTab = active.tabId;
+  updateReturn();
+});
+
 // Closing the window closes its tabs too. Pasted text has no tab.
 chrome.tabs.onRemoved.addListener((tabId) => {
   if (reading?.tabId === tabId) window.close();
@@ -185,11 +217,16 @@ function renderVoices() {
 $("toggle").onclick = () => {
   if (!audio.paused) return audio.pause();
   question.quiet();
+  held = false;
   play();
 };
-$("next").onclick = () => move("next");
+$("next").onclick = () => {
+  held = false;
+  move("next");
+};
 // `detail` counts the clicks made in a row, and is 0 for the keyboard.
 $("back").onclick = ({ detail }) => {
+  held = false;
   const isDouble = detail > 0 && detail % 2 === 0;
   if (isDouble && reading.segment.hasPrevious) move("previous");
   else player.rewind();

@@ -125,7 +125,7 @@ async function testWithFakeServers() {
   const directory = mkdtempSync(path.join(tmpdir(), "read-this-tone-"));
   const microphone = path.join(directory, "tone.wav");
   writeFileSync(microphone, wav(48_000, tone(48_000, 5)));
-  const settings = { page: address, storage: { server: address, sttServer: address, answerServer: address, pause: 0.1 } };
+  const settings = { page: address, storage: { server: address, sttServer: address, answerServer: address, pause: 0.1, readAnswers: false } };
   try {
     await withPanel(microphone, settings, async ({ chrome, run, get, click, says, allowMicrophone }) => {
       const record = async (ms = 1200) => {
@@ -139,7 +139,7 @@ async function testWithFakeServers() {
         const tabs = (await chrome.tabs.query({})).filter((tab) => tab.windowId !== windowId);
         const tabId = Math.max(...tabs.map(({ id }) => id));
         await chrome.storage.session.set({ request: {
-          id: crypto.randomUUID(), windowId, mode: "page", voice: "test", data: { tabId, frameId: 0, url: "https://example.com/story?id=1" },
+          id: crypto.randomUUID(), windowId, mode: "page", voice: "test", data: { tabId, frameId: 0, url: "https://example.com/story?id=1", title: "A story" },
         } });
       })()`);
 
@@ -264,6 +264,64 @@ async function testWithFakeServers() {
         await write("");
       });
 
+      await step("beginning to write pauses the reading, until its play button is pressed", async () => {
+        await readPage();
+        await says("status", "Reading · Paragraph 1");
+        await write(" ");
+        assert.equal(await get("audio", "paused"), false);
+        await write("a");
+        assert.equal(await get("audio", "paused"), true);
+        await says("status", "Paused · Paragraph 1");
+        await click("toggle");
+        await says("status", "Reading · Paragraph 1");
+        await write("ab"); // the same question
+        assert.equal(await get("audio", "paused"), false);
+        await write("");
+        // Nothing sounds yet when it begins, but the paragraph waits when it arrives.
+        await run(`{
+          document.getElementById("next").click();
+          const box = document.getElementById("question");
+          box.value = "b";
+          box.dispatchEvent(new Event("input"));
+        }`);
+        await says("status", "Paused · Paragraph 2");
+        await sleep(300);
+        assert.equal(await get("audio", "paused"), true);
+        await click("next");
+        await says("status", "Reading · Paragraph 3");
+        await write("");
+        await click("stop");
+      });
+
+      await step("a link goes back to the tab that is being read, if another one is in front", async () => {
+        const link = async () => (await get("return", "hidden") ? null : (await get("return", "textContent")).trim());
+        assert.equal(await link(), null);
+        await readPage(); // from another window
+        await says("status", "Reading · Paragraph 1");
+        assert.equal(await link(), "Back to A story");
+        // Now from another tab of this window, where the panel is a tab too.
+        const [panelTab, pageTab] = await run(`(async () => {
+          const panel = await chrome.tabs.getCurrent();
+          const [page] = (await chrome.tabs.query({ active: true })).filter(({ windowId }) => windowId !== panel.windowId).sort((a, b) => b.id - a.id);
+          await chrome.tabs.move(page.id, { windowId: panel.windowId, index: -1 });
+          return [panel.id, page.id];
+        })()`);
+        const activate = (tab) => run(`chrome.tabs.update(${tab}, { active: true }).then(() => {})`);
+        const isActive = (tab) => run(`chrome.tabs.get(${tab}).then(({ active }) => active)`);
+        await activate(pageTab);
+        await waitFor("there is no link", async () => (await link()) === null);
+        await activate(panelTab);
+        await waitFor("there is a link", async () => (await link()) === "Back to A story");
+        await click("return");
+        await waitFor("the page is in front", () => isActive(pageTab));
+        await waitFor("there is no link", async () => (await link()) === null);
+        await activate(panelTab);
+        await waitFor("there is a link", async () => (await link()) !== null);
+        await click("stop");
+        assert.equal(await link(), null);
+        await run(`chrome.windows.create({ tabId: ${pageTab} }).then(() => {})`);
+      });
+
       // What the chat shows. The label for screen readers is part of the text.
       const messages = () => run(`[...document.querySelectorAll("#chat > *")].map((message) => (
         message.matches(".limit") ? "---" : [...message.children].map((part) => part.textContent).join(" | ")
@@ -350,6 +408,7 @@ async function testWithFakeServers() {
         assert.equal(await get("text-box", "hidden"), false);
         await run(`document.getElementById("text").value = "Texto pegado."; document.querySelector("#voices button").click()`);
         await says("about", "About: “Texto pegado.”");
+        assert.equal(await get("return", "hidden"), true);
         assert.equal(await get("text-box", "hidden"), true);
         assert.equal(await get("neighbours", "disabled"), true);
         await write(third.question);
@@ -500,12 +559,19 @@ async function testWithFakeServers() {
         assert(!(await messages()).at(-1).includes("failed"));
       });
 
-      await step("answers are read when they arrive, if the settings say so", async () => {
-        await click("read-answers");
+      await step("answers are read when they arrive, unless the settings say otherwise", async () => {
+        await run(`chrome.storage.local.remove("readAnswers")`); // as in a new install
+        await run("location.reload()");
+        await sleep(300);
+        await shows("Answer: ");
+        assert.equal(await get("read-answers", "checked"), true);
         await askAgain("Llega y se lee.");
         await plays("Play,Play,Pause");
         await waitFor("it is read", () => server.speeches.at(-1) === "Llega y se lee.");
         await click("read-answers");
+        await askAgain("Llega y no se lee.");
+        await sleep(300);
+        assert(!server.speeches.includes("Llega y no se lee."));
         await click("new-chat");
         await waitFor("it is silent", () => run(`!document.getElementById("answer-audio").hasAttribute("src")`));
       });

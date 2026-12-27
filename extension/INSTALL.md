@@ -19,11 +19,13 @@ Open <http://monet.ppamo:5002> in the browser. If the voice test page does not l
 - **Text on a page:** select it, right-click, and choose a voice under **Read This**.
 - **A page, from a paragraph to the end:** right-click on the paragraph and choose a voice under **Read from here in…**. The current paragraph is highlighted. **Next**, in the side panel, skips to the following one. **Back** starts the paragraph again, and a double click goes to the previous one.
 - **Any other text:** click the extension's icon, paste the text, and choose a voice. If the box for the text is closed, the clipboard button at the top opens it.
-- **Ask about what you hear:** write in the box at the bottom of the side panel and press **Enter**. To speak instead, choose the language, press the microphone, speak, and press **Finish**; the text appears in the box, where you can correct it before you send it. The answer appears in the chat, with a **Play** button to hear it. The paragraph you were at goes with the question, and so do those around it unless you turn off **Nearby text**. The last three answers go too, so you can ask "and when was that?"; **New chat** starts again from nothing. Recording pauses the reading; press the play button at the top to go on. The first time, a tab opens to ask for the microphone: choose **Allow**, close it, and press the microphone again.
+- **Ask about what you hear:** write in the box at the bottom of the side panel and press **Enter**. To speak instead, choose the language, press the microphone, speak, and press **Finish**; the text appears in the box, where you can correct it before you send it. The answer appears in the chat and is read aloud. **Pause**, under it, silences it, and **Play** reads it again. The paragraph you were at goes with the question, and so do those around it unless you turn off **Nearby text**. The last three answers go too, so you can ask "and when was that?"; **New chat** starts again from nothing. Beginning to write or to record pauses the reading; press the play button at the top to go on. The first time, a tab opens to ask for the microphone: choose **Allow**, close it, and press the microphone again.
+
+If you change to another tab, the reading goes on, and a link at the top of the side panel takes you back to the page that is being read.
 
 **Stop**, or closing the side panel, ends the reading. The side panel closes by itself if you close the tab, or the window, that is being read.
 
-The last button at the top of the side panel opens the settings. There you can change the pause between paragraphs, turn off the preloading of the next one, have the answers read aloud when they arrive, and choose how many previous answers go with each question, from 0 to 20.
+The last button at the top of the side panel opens the settings. There you can change the pause between paragraphs, turn off the preloading of the next one, stop the answers from being read aloud when they arrive, and choose how many previous answers go with each question, from 0 to 20.
 
 ## Update
 
