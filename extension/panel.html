@@ -27,6 +27,19 @@
     <audio id="audio" controls controlslist="nodownload noplaybackrate"></audio>
     <p id="status" role="status"></p>
 
+    <section aria-labelledby="question-title">
+      <h2 id="question-title">Ask by voice</h2>
+      <div class="row">
+        <button id="record" class="wide">Record</button>
+        <button id="discard">Discard</button>
+        <select id="language" aria-label="Language of the question"></select>
+      </div>
+      <p id="question-status" role="status"></p>
+      <label for="question">Question</label>
+      <textarea id="question" rows="3" placeholder="What you say appears here."></textarea>
+      <button id="copy">Copy</button>
+    </section>
+
     <details>
       <summary>Settings</summary>
       <div class="options">
@@ -35,10 +48,16 @@
         <input id="pause" type="number" min="0" max="10" step="0.1">
       </div>
       <form id="settings">
-        <label for="server">Server address</label>
+        <label for="server">Address of the server that reads (TTS)</label>
         <input id="server" required spellcheck="false" autocomplete="off">
         <button>Save and test</button>
         <p id="settings-status" role="status"></p>
+      </form>
+      <form id="stt-settings">
+        <label for="stt-server">Address of the server that listens (STT)</label>
+        <input id="stt-server" required spellcheck="false" autocomplete="off">
+        <button>Save and test</button>
+        <p id="stt-settings-status" role="status"></p>
       </form>
     </details>
   </body>

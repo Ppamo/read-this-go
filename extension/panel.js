@@ -1,7 +1,9 @@
-import { DEFAULT_SERVER } from "./config.js";
+import { DEFAULT_SERVER, DEFAULT_STT_SERVER } from "./config.js";
 import { modes } from "./modes/index.js";
 import { selection } from "./modes/selection.js";
 import { Player } from "./player.js";
+import { Question } from "./question.js";
+import { checkServer, languages } from "./stt.js";
 import { hostPattern, parseServer, speechUrl } from "./tts.js";
 import { cachedVoices, refreshVoices, voiceLabel } from "./voices.js";
 
@@ -10,6 +12,8 @@ const MIN_SPEED = 0.5;
 const MAX_SPEED = 4;
 const DEFAULT_SETTINGS = {
   server: DEFAULT_SERVER,
+  sttServer: DEFAULT_STT_SERVER,
+  language: languages[0].id, // of the questions
   speed: 1,
   preload: true,
   pause: 0.6, // seconds between paragraphs, at any speed
@@ -25,6 +29,10 @@ let voices = await cachedVoices();
 let reading = null;
 
 const audio = $("audio");
+// The browser's own controls can also start it.
+audio.onplay = () => {
+  if (question.listening) audio.pause();
+};
 audio.onwaiting = () => showStatus("Generating speech…");
 audio.onplaying = () => {
   reading.heard = true;
@@ -38,6 +46,15 @@ const player = new Player(audio, {
   finished: () => move("next", performance.now() + settings.pause * 1000),
   noSpeech: () => move(reading.segment.hasPrevious ? reading.direction : "next"),
   failed: () => stop("The TTS server could not be reached, or it failed to read the text."),
+});
+
+// The reading waits while the person speaks, and goes on only when they press
+// Play. The next paragraph is not preloaded until the question is ready.
+const question = new Question(settings, () => {
+  if (question.listening) audio.pause();
+  if (question.busy) player.stopPreloading();
+  else preloadNext();
+  updateButtons();
 });
 
 /** Reads what a mode finds, one segment after another. See modes/index.js. */
@@ -81,12 +98,13 @@ async function move(direction, startAt = 0) {
  */
 function preloadNext() {
   const text = reading?.segment?.nextText;
-  if (settings.preload && text && player.downloaded) {
+  if (settings.preload && text && player.downloaded && !question.busy) {
     player.preload(speechUrl(settings.server, reading.voice, text));
   }
 }
 
 function play() {
+  if (question.listening) return showStatus("Paused");
   audio.play().catch((error) => {
     // Autoplay was blocked: wait for the user to press Play.
     if (error.name === "NotAllowedError") showStatus("Paused");
@@ -105,9 +123,13 @@ function showStatus(message, isError = false) {
   const label = reading?.segment?.label;
   $("status").textContent = label ? `${message} · ${label}` : message;
   $("status").classList.toggle("error", isError);
+  updateButtons();
+}
+
+function updateButtons() {
   const loaded = audio.hasAttribute("src");
   $("toggle").textContent = loaded && !audio.paused ? "Pause" : "Play";
-  $("toggle").disabled = !loaded;
+  $("toggle").disabled = !loaded || question.listening;
   $("back").disabled = !reading?.segment;
   $("next").disabled = !reading?.segment?.hasNext;
   $("stop").disabled = !reading;
@@ -189,30 +211,43 @@ $("pause").onchange = ({ target }) => {
   target.value = settings.pause;
 };
 
-$("server").value = settings.server;
-$("settings").onsubmit = async (event) => {
-  event.preventDefault();
-  const status = $("settings-status");
-  status.className = "error";
-  try {
-    const server = parseServer($("server").value);
-    // Must be the first await: Chrome only shows the prompt during a user action.
-    if (!(await chrome.permissions.request({ origins: [hostPattern(server)] }))) {
-      status.textContent = "Permission to contact that server was not granted.";
-      return;
+/** Saves the address in a form as the setting `key`. `test` returns what to say if it works. */
+function serverForm(form, key, test) {
+  const input = form.querySelector("input");
+  const status = form.querySelector("[role=status]");
+  input.value = settings[key];
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    status.className = "error";
+    try {
+      const server = parseServer(input.value);
+      // Must be the first await: Chrome only shows the prompt during a user action.
+      if (!(await chrome.permissions.request({ origins: [hostPattern(server)] }))) {
+        status.textContent = "Permission to contact that server was not granted.";
+        return;
+      }
+      settings[key] = server;
+      input.value = server;
+      await chrome.storage.local.set({ [key]: server });
+      status.textContent = "Testing…";
+      const result = await test(server);
+      status.className = "";
+      status.textContent = `Saved. ${result}`;
+    } catch (error) {
+      status.textContent = error instanceof TypeError ? "That is not a valid address." : error.message;
     }
-    settings.server = server;
-    $("server").value = server;
-    await chrome.storage.local.set({ server });
-    status.textContent = "Testing…";
-    voices = await refreshVoices();
-    renderVoices();
-    status.className = "";
-    status.textContent = `Saved. Voices available: ${voices.length}.`;
-  } catch (error) {
-    status.textContent = error instanceof TypeError ? "That is not a valid address." : error.message;
-  }
-};
+  };
+}
+
+serverForm($("settings"), "server", async () => {
+  voices = await refreshVoices();
+  renderVoices();
+  return `Voices available: ${voices.length}.`;
+});
+serverForm($("stt-settings"), "sttServer", async (server) => {
+  await checkServer(server);
+  return "The server is ready.";
+});
 
 chrome.storage.session.onChanged.addListener(({ request }) => handleRequest(request?.newValue));
 showStatus("");

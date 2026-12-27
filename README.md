@@ -3,7 +3,7 @@
 Text-to-speech for the local network, in Spanish and English:
 
 - A Go server in Docker that runs [Piper](https://github.com/OHF-Voice/piper1-gpl) voices, at the top of the repository.
-- `extension/`: a Chrome and Chromium extension that reads web pages, and selected or pasted text, aloud.
+- `extension/`: a Chrome and Chromium extension that reads web pages, and selected or pasted text, aloud. It also turns spoken questions into text, with the server of [listen-this-go](https://github.com/ppamo/listen-this-go).
 
 There is no authentication: anyone on the network can use the server. Do not forward its port to the internet.
 
@@ -65,6 +65,23 @@ Chrome does not tell extensions which paragraph was right-clicked, so a small sc
 
 The extension reads the available voices from the server when the browser starts and when the side panel opens. If the server's address changes, set it under **Settings** in the side panel. To change the default for new installs, edit `extension/config.js` and `host_permissions` in `extension/manifest.json`.
 
+### Asking by voice
+
+**Record**, in the side panel, pauses the reading and records a question of up to 30 seconds, in Spanish or English. **Finish** sends it to the STT server, and the text appears in a box where it can be corrected and copied. **Discard** cancels it at any moment. The reading goes on only when **Play** is pressed. Nothing answers the questions yet.
+
+Chrome does not ask for permission to use the microphone in a side panel. The first time, the extension opens a page in a tab to ask for it.
+
+The microphone is on only while recording, and closing the panel turns it off. When a recording starts, the extension tells the server, so that it gets ready, and stops preloading the next paragraph until the text arrives. The browser converts the recording to the format that the server needs. The parts are:
+
+| File in `extension/` | What it does |
+|---|---|
+| `question.js` | The buttons and the text box |
+| `recorder.js` | Records, and converts to WAV, 16-bit PCM, 16,000 Hz, mono |
+| `stt.js` | Talks to the STT server, and lists the languages |
+| `microphone.html` | Asks for permission |
+
+The reading works without the STT server. Its address is also under **Settings**, and the default is in `extension/config.js`.
+
 If the server cannot be reached from a Mac, allow the browser under System Settings > Privacy & Security > Local Network.
 
 Two more options under **Settings** apply as soon as they are changed:
@@ -95,6 +112,20 @@ export const title = {
 ```
 
 If a segment also has `nextText`, the text of the one that follows, the panel can preload its audio. Then add the mode to the list in `extension/modes/index.js`, which documents the whole interface.
+
+### Testing the voice questions
+
+With Node 22 or later and Chrome installed:
+
+```sh
+node tests/voice.mjs
+```
+
+It takes less than a minute, 30 seconds of which are the longest recording. It uses the real panel in a temporary, invisible Chrome, with a fake microphone and fake servers. To also try the real STT server, add a WAV file that the microphone will hear:
+
+```sh
+node tests/voice.mjs ../listen-this-go/testdata/es1.wav
+```
 
 ### Looking for memory leaks
 

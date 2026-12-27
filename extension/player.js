@@ -63,6 +63,11 @@ export class Player {
     this.#preloaded = null;
   }
 
+  /** Frees the server, but keeps a preload that has all its audio. */
+  stopPreloading() {
+    if (!this.#preloaded?.done) this.cancelPreload();
+  }
+
   /** Also closes the connection, so the server stops generating. Keeps what was preloaded. */
   close() {
     clearTimeout(this.#timer);

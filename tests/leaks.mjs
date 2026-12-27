@@ -10,11 +10,11 @@
 // is that repeating an action adds nothing, and that nothing is left after Stop.
 // It checks with and without preloading, at the same time and each in its own
 // Chrome. It exits with 1 if there is a leak.
-import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import http from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { sleep, startChrome, waitFor } from "./chrome.mjs";
 
 const ROUNDS = 12;
 const WARM_UP = 3; // rounds before the first measurement, to fill caches
@@ -24,18 +24,6 @@ const PAUSE = 0.1; // seconds between paragraphs, to not make the check longer
 const PARAGRAPH_BYTES = SECONDS * BYTES_PER_SECOND;
 
 const extension = path.resolve(process.argv[2] ?? path.join(import.meta.dirname, "../extension"));
-const chromePath = process.env.CHROME ?? (process.platform === "darwin"
-  ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-  : "google-chrome");
-
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-async function waitFor(description, condition) {
-  for (const start = Date.now(); Date.now() - start < 10_000; await sleep(20)) {
-    if (await condition()) return;
-  }
-  throw new Error(`Timed out waiting until ${description}.`);
-}
 
 /** Sends silence in two parts, so the player has to extend what it is playing. */
 function startServer() {
@@ -67,61 +55,6 @@ function startServer() {
   });
   server.speeches = 0; // being sent
   return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(server)));
-}
-
-/** Minimal client of the Chrome DevTools Protocol, over a pipe. */
-function startChrome(profile) {
-  const chrome = spawn(chromePath, [
-    "--headless=new", "--mute-audio", "--no-first-run", `--user-data-dir=${profile}`,
-    "--remote-debugging-pipe", "--enable-unsafe-extension-debugging",
-    "--autoplay-policy=no-user-gesture-required",
-  ], { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] });
-  const pending = new Map();
-  const fail = (error) => {
-    for (const { reject } of pending.values()) reject(error);
-  };
-  chrome.on("error", fail);
-  chrome.on("exit", () => fail(new Error("Chrome closed.")));
-  chrome.stdio[3].on("error", () => {}); // reported by the events above
-
-  let input = "";
-  chrome.stdio[4].setEncoding("utf8").on("data", (data) => {
-    const messages = (input + data).split("\0");
-    input = messages.pop();
-    for (const { id, result, error } of messages.map((message) => JSON.parse(message))) {
-      if (!pending.has(id)) continue; // an event
-      const { resolve, reject } = pending.get(id);
-      pending.delete(id);
-      if (error) reject(new Error(error.message));
-      else resolve(result);
-    }
-  });
-
-  let lastId = 0;
-  const send = (method, params = {}, sessionId) => new Promise((resolve, reject) => {
-    pending.set(++lastId, { resolve, reject });
-    chrome.stdio[3].write(`${JSON.stringify({ id: lastId, method, params, sessionId })}\0`);
-  });
-  const open = async (url) => {
-    const { targetId } = await send("Target.createTarget", { url, newWindow: true });
-    const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
-    const call = (method, params) => send(method, params, sessionId);
-    const run = async (expression) => {
-      const { result, exceptionDetails } = await call("Runtime.evaluate", {
-        expression, awaitPromise: true, returnByValue: true,
-      });
-      if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
-      return result.value;
-    };
-    await call("Runtime.enable"); // without it, queryObjects finds nothing
-    return { call, run };
-  };
-  const close = async () => {
-    const closed = new Promise((resolve) => chrome.once("exit", resolve));
-    chrome.kill();
-    await closed;
-  };
-  return { send, open, close };
 }
 
 /** Measures the audio that the panel keeps alive. */
