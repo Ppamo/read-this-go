@@ -3,7 +3,7 @@ name: read-this-go
 services:
   tts:
     build: .
-    image: read-this-go:0.3.2
+    image: read-this-go:0.4.0
     container_name: read-this-go
     restart: unless-stopped
     ports:

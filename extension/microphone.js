@@ -3,7 +3,7 @@ const result = document.getElementById("result");
 try {
   const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
   for (const track of stream.getTracks()) track.stop();
-  result.textContent = "Done. Close this tab, and press Record in the side panel.";
+  result.textContent = "Done. Close this tab, and press the microphone in the side panel.";
 } catch (error) {
   result.className = "error";
   result.textContent = error.name === "NotFoundError"

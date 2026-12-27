@@ -63,6 +63,8 @@ func newHandler[V synthesizer](voices []V) http.Handler {
 	})
 	mux.HandleFunc("GET /speech", s.stream)
 	mux.HandleFunc("POST /synthesize", s.file)
+	mux.HandleFunc("GET /v1/models", openAIModels)
+	mux.HandleFunc("POST /v1/audio/speech", s.openAISpeech)
 	return mux
 }
 
@@ -110,6 +112,10 @@ func (s server[V]) file(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid JSON body: "+err.Error(), http.StatusBadRequest)
 		return
 	}
+	writeError(w, s.sendWAV(w, r, request))
+}
+
+func (s server[V]) sendWAV(w http.ResponseWriter, r *http.Request, request speechRequest) error {
 	var all []int16
 	rate := 0
 	err := s.generate(r.Context(), request, func(voice V, samples []int16) error {
@@ -118,12 +124,12 @@ func (s server[V]) file(w http.ResponseWriter, r *http.Request) {
 		return nil
 	})
 	if err != nil {
-		writeError(w, err)
-		return
+		return err
 	}
 	w.Header().Set("Content-Type", "audio/wav")
 	w.Write(wavHeader(rate, uint32(len(all)*bytesPerSample)))
 	binary.Write(w, binary.LittleEndian, all)
+	return nil
 }
 
 // invalidRequest is an error in what the client sent.

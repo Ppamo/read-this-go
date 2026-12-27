@@ -18,12 +18,12 @@ Open <http://monet.ppamo:5002> in the browser. If the voice test page does not l
 
 - **Text on a page:** select it, right-click, and choose a voice under **Read This**.
 - **A page, from a paragraph to the end:** right-click on the paragraph and choose a voice under **Read from here in…**. The current paragraph is highlighted. **Next**, in the side panel, skips to the following one. **Back** starts the paragraph again, and a double click goes to the previous one.
-- **Any other text:** click the extension's icon, paste the text, and choose a voice.
-- **Ask about what you hear:** in the side panel, choose the language, press **Record**, speak, and press **Finish**. The text appears below, where you can correct it, or write a question without recording. Press **Ask** to get the answer, and **Play**, next to it, to hear it. The paragraph you were at goes with the question, and so do those around it unless you turn that off. The last three answers go too, so you can ask "and when was that?"; **Forget** starts again from nothing. Recording pauses the reading; press **Play** to go on. The first time, a tab opens to ask for the microphone: choose **Allow**, close it, and press **Record** again.
+- **Any other text:** click the extension's icon, paste the text, and choose a voice. If the box for the text is closed, the clipboard button at the top opens it.
+- **Ask about what you hear:** write in the box at the bottom of the side panel and press **Enter**. To speak instead, choose the language, press the microphone, speak, and press **Finish**; the text appears in the box, where you can correct it before you send it. The answer appears in the chat, with a **Play** button to hear it. The paragraph you were at goes with the question, and so do those around it unless you turn off **Nearby text**. The last three answers go too, so you can ask "and when was that?"; **New chat** starts again from nothing. Recording pauses the reading; press the play button at the top to go on. The first time, a tab opens to ask for the microphone: choose **Allow**, close it, and press the microphone again.
 
 **Stop**, or closing the side panel, ends the reading. The side panel closes by itself if you close the tab, or the window, that is being read.
 
-Under **Settings**, in the side panel, you can change the pause between paragraphs, turn off the preloading of the next one, and choose how many previous answers go with each question, from 0 to 20.
+The last button at the top of the side panel opens the settings. There you can change the pause between paragraphs, turn off the preloading of the next one, have the answers read aloud when they arrive, and choose how many previous answers go with each question, from 0 to 20.
 
 ## Update
 
@@ -37,11 +37,11 @@ Under **Settings**, in the side panel, you can change the pause between paragrap
 |---|---|
 | "Manifest file is missing" | Choose the folder that contains `manifest.json`, not the one above it. |
 | No voices in the menu | Click the extension's icon to load them again, and check that the test page opens. |
-| "Cannot reach the TTS server" | Check the address under **Settings** in the side panel: `http://monet.ppamo:5002`. |
-| "Cannot reach the STT server" | Check that Listen-This is running on `monet`, and its address under **Settings**: `http://monet.ppamo:5003`. |
-| "Cannot reach the answer server" | Check that Answer-This is running on `monet`, and its address under **Settings**: `http://monet.ppamo:5004`. |
-| Any other error after **Ask** | Press **Save and test** under that address: it checks the key and the model of the server. |
-| The microphone is blocked | In the tab that **Record** opens, click the icon at the left of the address, allow the microphone, and reload it. |
+| "Cannot reach the TTS server" | Check the address in the settings of the side panel: `http://monet.ppamo:5002`. |
+| "Cannot reach the STT server" | Check that Listen-This is running on `monet`, and its address in the settings: `http://monet.ppamo:5003`. |
+| "Cannot reach the answer server" | Check that Answer-This is running on `monet`, and its address in the settings: `http://monet.ppamo:5004`. |
+| Any other error instead of an answer | Press **Save and test** in the settings, under that address: it checks the key and the model of the server. |
+| The microphone is blocked | In the tab that the microphone opens, click the icon at the left of the address, allow the microphone, and reload it. |
 | "No microphone was found" | Connect one, and choose it in the sound settings of the system. |
 | "This page cannot be read" | Reload the page. Chrome protects some, such as its settings and the web store: there, copy the text and paste it into the side panel. |
 | Only fails on a Mac | Allow the browser in System Settings > Privacy & Security > Local Network. |

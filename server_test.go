@@ -131,6 +131,14 @@ func TestHTTP(t *testing.T) {
 		{"GET", "/speech?voice=fake&text=hi&length_scale=x", "", http.StatusBadRequest, "length_scale"},
 		{"GET", "/speech?voice=fake&text=hi&length_scale=NaN", "", http.StatusBadRequest, "length_scale"},
 		{"GET", "/speech?voice=fake&text=fail", "", http.StatusInternalServerError, "synthesis failed"},
+		{"GET", "/v1/models", "", http.StatusOK, `"id":"piper"`},
+		{"POST", "/v1/audio/speech", `{"model":"piper","input":"hi","voice":"fake","response_format":"wav"}`, http.StatusOK, "data\x04\x00\x00\x00\xe8\x03"},
+		{"POST", "/v1/audio/speech", `{"input":"hi","voice":"alloy"}`, http.StatusBadRequest, `{"error":{"code":null,"message":"unknown voice`},
+		{"POST", "/v1/audio/speech", `{"input":"","voice":"fake"}`, http.StatusBadRequest, "text is required"},
+		{"POST", "/v1/audio/speech", `{"input":"hi","voice":"fake","response_format":"opus"}`, http.StatusBadRequest, "must be mp3 or wav"},
+		{"POST", "/v1/audio/speech", `{"input":"hi","voice":"fake","speed":0}`, http.StatusBadRequest, "speed must be"},
+		{"POST", "/v1/audio/speech", `{"input":"fail","voice":"fake"}`, http.StatusInternalServerError, `"type":"server_error"`},
+		{"POST", "/v1/audio/speech", `nope`, http.StatusBadRequest, `"type":"invalid_request_error"`},
 	} {
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, httptest.NewRequest(c.method, c.path, strings.NewReader(c.body)))
@@ -178,5 +186,65 @@ func TestStreamBreaksIfAChunkFails(t *testing.T) {
 	defer response.Body.Close()
 	if _, err := io.ReadAll(response.Body); err == nil {
 		t.Error("a truncated stream looks complete")
+	}
+}
+
+// frames returns how many MP3 frames there are, or fails if anything else is.
+func frames(t *testing.T, audio []byte) int {
+	t.Helper()
+	count := 0
+	for ; len(audio) > 0; count++ {
+		// MPEG-2 layer III, 64 kbit/s, 22050 Hz, mono.
+		if len(audio) < 4 || audio[0] != 0xFF || audio[1]&0xFE != 0xF2 || audio[2]&0xFC != 0x80 || audio[3]>>6 != 3 {
+			t.Fatalf("frame %d is not valid: % x", count, audio[:min(4, len(audio))])
+		}
+		size := 72*mp3Bitrate*1000/22050 + int(audio[2]>>1&1)
+		if len(audio) < size {
+			t.Fatalf("frame %d is cut", count)
+		}
+		audio = audio[size:]
+	}
+	return count
+}
+
+func TestOpenAISpeechIsMP3ByDefault(t *testing.T) {
+	handler := newHandler([]fakeVoice{{}})
+	for _, format := range []string{"", `,"response_format":null,"speed":null`, `,"response_format":"mp3"`} {
+		w := httptest.NewRecorder()
+		body := `{"model":"any","input":"One. Two.","voice":"fake"` + format + `}`
+		handler.ServeHTTP(w, httptest.NewRequest("POST", "/v1/audio/speech", strings.NewReader(body)))
+		if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "audio/mpeg" {
+			t.Fatalf("%s = %d %s", body, w.Code, w.Header())
+		}
+		// The pause of 0.6 s takes 23 frames of 576 samples. LAME adds a few.
+		if got := frames(t, w.Body.Bytes()); got < 23 || got > 28 {
+			t.Errorf("%s = %d frames", body, got)
+		}
+	}
+}
+
+func TestOpenAISpeechSpeed(t *testing.T) {
+	handler := newHandler([]fakeVoice{{}})
+	w := httptest.NewRecorder()
+	body := `{"input":"One. Two.","voice":"fake","speed":2,"response_format":"wav"}`
+	handler.ServeHTTP(w, httptest.NewRequest("POST", "/v1/audio/speech", strings.NewReader(body)))
+	// At double speed, the pause lasts 0.3 s.
+	if want := 44 + (len("One.Two.")+6615)*bytesPerSample; w.Body.Len() != want {
+		t.Errorf("%d bytes, want %d", w.Body.Len(), want)
+	}
+}
+
+func TestOpenAISpeechBreaksIfAChunkFails(t *testing.T) {
+	server := httptest.NewServer(newHandler([]fakeVoice{{}}))
+	defer server.Close()
+	// The first sentence is long enough for LAME to return some frames.
+	body := `{"input":"` + strings.Repeat("word ", 2000) + `. This will fail.","voice":"fake"}`
+	response, err := http.Post(server.URL+"/v1/audio/speech", "application/json", strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	if _, err := io.ReadAll(response.Body); err == nil {
+		t.Error("truncated audio looks complete")
 	}
 }

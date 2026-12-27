@@ -41,6 +41,9 @@ RUN git init -q /src && cd /src \
  && cp "$(find build -name libucd.a)" /usr/lib/
 
 FROM espeak AS build
+# Without the shared library, LAME is linked into the program.
+RUN apt-get update && apt-get install -y --no-install-recommends libmp3lame-dev \
+ && rm /usr/lib/*/libmp3lame.so
 WORKDIR /app
 COPY go.mod go.sum ./
 RUN go mod download

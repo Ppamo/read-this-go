@@ -1,5 +1,5 @@
 import { DEFAULT_ANSWER_SERVER, DEFAULT_SERVER, DEFAULT_STT_SERVER } from "./config.js";
-import { keep, MAX_REMEMBERED } from "./history.js";
+import { MAX_REMEMBERED } from "./history.js";
 import { checkServer as checkAnswerServer } from "./llm.js";
 import { modes } from "./modes/index.js";
 import { selection } from "./modes/selection.js";
@@ -19,6 +19,7 @@ const DEFAULT_SETTINGS = {
   language: languages[0].id, // of the questions
   neighbours: true, // send them with the questions
   remembered: 3, // answers, to send them with the next question
+  readAnswers: false, // aloud, as soon as they arrive
   speed: 1,
   preload: true,
   pause: 0.6, // seconds between paragraphs, at any speed
@@ -37,7 +38,7 @@ let reading = null;
 let context = null;
 
 const audio = $("audio");
-// The browser's own controls can also start it.
+// The keyboard and the headphones can also start it.
 audio.onplay = () => {
   if (question.listening) audio.pause();
   else question.quiet();
@@ -57,7 +58,7 @@ const player = new Player(audio, {
   failed: () => stop("The TTS server could not be reached, or it failed to read the text."),
 });
 
-// The reading waits while the person speaks, or the answer is read, and goes on
+// The reading waits while the person speaks, or an answer is read, and goes on
 // only when they press Play. The next paragraph is not preloaded until then.
 const question = new Question(settings, () => context, () => {
   if (question.listening || question.speaking) audio.pause();
@@ -95,6 +96,7 @@ async function move(direction, startAt = 0) {
   if (reading !== current || current.turn !== turn) return;
   if (result.done) return stop(current.heard ? "" : "There is no text to read.");
 
+  if (!current.segment && !$("text-box").hidden) showBox(null); // it is no longer needed
   current.segment = result.value;
   const { label, text, previousText, nextText } = current.segment;
   context = { label, paragraph: text, previous: previousText, next: nextText, url: current.url };
@@ -141,7 +143,9 @@ function showStatus(message, isError = false) {
 
 function updateButtons() {
   const loaded = audio.hasAttribute("src");
-  $("toggle").textContent = loaded && !audio.paused ? "Pause" : "Play";
+  const playing = loaded && !audio.paused;
+  $("toggle").classList.toggle("playing", playing);
+  $("toggle").title = $("toggle").ariaLabel = playing ? "Pause" : "Play";
   $("toggle").disabled = !loaded || question.listening;
   $("back").disabled = !reading?.segment;
   $("next").disabled = !reading?.segment?.hasNext;
@@ -197,7 +201,7 @@ function changeSpeed(change) {
   settings.speed = Math.round((settings.speed + change) * 100) / 100;
   chrome.storage.local.set({ speed: settings.speed });
   setSpeed();
-  question.setSpeed();
+  question.settingsChanged();
   showSpeed();
 }
 
@@ -235,7 +239,23 @@ function numberSetting(key, changed = () => {}) {
 
 numberSetting("pause");
 $("remembered").max = MAX_REMEMBERED;
-numberSetting("remembered", keep);
+numberSetting("remembered", () => question.settingsChanged());
+
+$("read-answers").checked = settings.readAnswers;
+$("read-answers").onchange = ({ target }) => {
+  settings.readAnswers = target.checked;
+  chrome.storage.local.set({ readAnswers: target.checked });
+};
+
+/** Opens the box for the text or that of the settings, and closes the other. With null, closes both. */
+function showBox(id) {
+  for (const [box, button] of [["text-box", "show-text"], ["settings-box", "show-settings"]]) {
+    $(box).hidden = box !== id;
+    $(button).ariaExpanded = String(box === id);
+  }
+}
+$("show-text").onclick = () => showBox($("text-box").hidden ? "text-box" : null);
+$("show-settings").onclick = () => showBox($("settings-box").hidden ? "settings-box" : null);
 
 /** Saves the address in a form as the setting `key`. `test` returns what to say if it works. */
 function serverForm(form, key, test) {
@@ -282,6 +302,8 @@ serverForm($("answer-settings"), "answerServer", async (server) => {
 chrome.storage.session.onChanged.addListener(({ request }) => handleRequest(request?.newValue));
 showStatus("");
 handleRequest((await chrome.storage.session.get("request")).request);
+const hasMessages = await question.load();
+if (!reading && !hasMessages) showBox("text-box"); // there is nothing else to do
 renderVoices();
 try {
   voices = await refreshVoices();

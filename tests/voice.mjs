@@ -199,7 +199,7 @@ async function testWithFakeServers() {
         await says("question-status", "Discarded");
         await sleep(300);
         assert.equal(server.recordings.length, before);
-        assert.equal(await get("record", "textContent"), "Record");
+        assert.equal(await get("record", "title"), "Record a question");
       });
 
       await step("discarding a transcription closes the connection", async () => {
@@ -264,6 +264,14 @@ async function testWithFakeServers() {
         await write("");
       });
 
+      // What the chat shows. The label for screen readers is part of the text.
+      const messages = () => run(`[...document.querySelectorAll("#chat > *")].map((message) => (
+        message.matches(".limit") ? "---" : [...message.children].map((part) => part.textContent).join(" | ")
+      ))`);
+      const last = (selector, action) => run(`{ [...document.querySelectorAll("#chat ${selector}")].at(-1).${action} }`);
+      const shows = (text) => waitFor(`the last message has "${text}"`, async () => (await messages()).at(-1)?.includes(text))
+        .catch(async (error) => { throw new Error(`${error.message} There is ${JSON.stringify(await messages())}.`); });
+
       await step("a spoken question goes with the paragraph where it began, and those around it", async () => {
         server.answer = [200, { text: "¿Qué es dos?" }];
         server.reply = null;
@@ -273,70 +281,87 @@ async function testWithFakeServers() {
         await says("status", "Reading · Paragraph 2");
         await says("about", "About: Paragraph 2 of 3 · example.com");
         await record();
+        assert.equal(await get("question-options", "hidden"), true);
         await click("record");
-        await says("question-status", "press Ask");
+        await says("question-status", "send it");
         await click("next"); // the reading goes on before asking
         await says("status", "Paragraph 3");
         await says("about", "Paragraph 2 of 3");
         await click("ask");
-        await says("question-status", "Waiting for the answer");
-        assert.equal(await get("ask", "disabled"), true);
+        await shows("Paragraph 2 of 3 · example.com | You: ¿Qué es dos? | Thinking…");
+        await says("about", "Paragraph 3 of 3"); // for the next question
+        assert.equal(await get("question", "value"), "");
+        assert.equal(await get("ask", "hidden"), true);
         assert.equal(await get("record", "disabled"), true);
         await waitFor("the question arrives", () => server.questions.length === 1);
         assert.deepEqual(server.questions[0], { question: "¿Qué es dos?", paragraph: "Two.", previous: "One.", next: "Three.", url, history: [] });
       });
 
-      await step("discarding a question closes the connection, and keeps its text", async () => {
+      await step("cancelling a question closes the connection, and takes it back to its box", async () => {
         server.left = false;
+        assert.equal(await get("discard", "textContent"), "Cancel");
         await click("discard");
         await waitFor("the client leaves", () => server.left);
-        await says("question-status", "Discarded");
         assert.equal(await get("question", "value"), "¿Qué es dos?");
+        assert.deepEqual(await messages(), []);
+        await says("about", "Paragraph 2 of 3");
+      });
+
+      await step("a cancelled question stays in the chat if another one is being written", async () => {
+        await click("ask");
+        await write("Otra");
+        await click("discard");
+        await shows("¿Qué es dos? | Cancelled. Try again");
+        assert.equal(await get("question", "value"), "Otra");
+        await write("");
       });
 
       await step("it shows the server's error, and can ask the same again", async () => {
         server.reply = [502, { error: "llm_unauthorized", message: "LiteLLM did not accept the key of this server" }];
-        await click("ask");
-        await says("question-status", "did not accept the key");
-        assert.equal(await get("answer-box", "hidden"), true);
-        server.reply = [200, { answer: "Es <b>dos</b>.\nY punto.", complete: true }];
-        await click("ask");
-        await says("answer", "Es <b>dos</b>.\nY punto."); // as text, not as HTML
-        assert.equal(await get("answer-box", "hidden"), false);
-        assert.equal(await get("question-status", "textContent"), "");
+        await last(".retry", "click()");
+        await shows("did not accept the key");
+        server.reply = [200, { answer: first.answer, complete: true }];
+        await last(".retry", "click()");
+        await shows(`Paragraph 2 of 3 · example.com | You: ¿Qué es dos? | Answer: ${first.answer} | Play`); // as text, not as HTML
+        assert.equal((await messages()).length, 1);
         assert.equal(server.questions.at(-1).paragraph, "Two.");
-        await says("about", "Paragraph 3 of 3"); // for the next question
-        // What was discarded or failed is not remembered.
+        // What was cancelled or failed is not remembered.
         assert(server.questions.every(({ history }) => history.length === 0));
-        await says("history-status", "With the last answer");
       });
 
       await step("a written question, after the reading stops, goes without neighbours if they are not wanted", async () => {
         await click("stop");
         await click("neighbours");
-        await write("¿Y tres?");
-        server.reply = [200, { answer: "Tres", complete: false }];
-        await click("ask");
-        await says("question-status", "it is cut");
-        assert.deepEqual(server.questions.at(-1), { question: "¿Y tres?", paragraph: "Three.", url, history: [first] });
+        await write(second.question);
+        server.reply = [200, { answer: second.answer, complete: false }];
+        // With Shift, Enter is a new line.
+        const enter = (shiftKey) => run(`document.getElementById("question").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", shiftKey: ${shiftKey}, cancelable: true }))`);
+        assert.equal(await enter(true), true);
+        assert.equal(await get("question", "value"), second.question);
+        assert.equal(await enter(false), false);
+        await shows("it is cut");
+        assert.deepEqual(server.questions.at(-1), { question: second.question, paragraph: "Three.", url, history: [first] });
         assert.equal(await run(`chrome.storage.local.get("neighbours").then(({ neighbours }) => neighbours)`), false);
         await click("neighbours");
       });
 
       await step("pasted text goes without address or neighbours", async () => {
+        await click("show-text");
+        assert.equal(await get("text-box", "hidden"), false);
         await run(`document.getElementById("text").value = "Texto pegado."; document.querySelector("#voices button").click()`);
         await says("about", "About: “Texto pegado.”");
+        assert.equal(await get("text-box", "hidden"), true);
         assert.equal(await get("neighbours", "disabled"), true);
-        await write("¿Qué?");
+        await write(third.question);
         await click("ask");
-        await says("question-status", "it is cut");
-        assert.deepEqual(server.questions.at(-1), { question: "¿Qué?", paragraph: "Texto pegado.", history: [first, second] });
+        await shows("“Texto pegado.” | You: ¿Qué? | Answer: Tres");
+        assert.deepEqual(server.questions.at(-1), { question: third.question, paragraph: "Texto pegado.", history: [first, second] });
         await click("stop");
       });
 
-      const setRemembered = (count) => run(`{
-        const box = document.getElementById("remembered");
-        box.value = "${count}";
+      const set = (box, value) => run(`{
+        const box = document.getElementById("${box}");
+        box.value = "${value}";
         box.dispatchEvent(new Event("change"));
       }`);
       const askAgain = async (answer) => {
@@ -344,48 +369,77 @@ async function testWithFakeServers() {
         server.reply = [200, { answer, complete: true }];
         await write("¿Más?");
         await click("ask");
-        await waitFor("the answer is shown", async () => server.questions.length > before && (await get("ask", "disabled")) === false);
+        await waitFor("the answer is shown", async () => server.questions.length > before && (await get("ask", "hidden")) === false);
         return server.questions.at(-1).history;
       };
+      /** How many messages there are above the limit of what is sent, or -1 if there is no limit. */
+      const above = async () => (await messages()).indexOf("---");
 
-      await step("it remembers as many answers as the settings say, also after the panel closes", async () => {
-        await says("history-status", "With the last 3 answers");
-        await setRemembered(2);
-        await says("history-status", "With the last 2 answers");
-        await setRemembered(21); // over the limit
+      await step("it sends as many answers as the settings say, and shows the others, also after the panel closes", async () => {
+        assert.equal(await above(), -1);
+        await set("remembered", 2);
+        assert.equal(await above(), 1);
+        await set("remembered", 21); // over the limit
         assert.equal(await get("remembered", "value"), "2");
         await run("location.reload()");
         await sleep(300);
-        await says("history-status", "With the last 2 answers");
-        assert.equal(await get("remembered", "value"), "2");
+        await shows("¿Qué? | Answer: Tres");
+        assert.equal((await messages()).length, 4);
+        assert.equal(await above(), 1);
+        assert.equal(await get("text-box", "hidden"), true); // because there is a chat
         assert.deepEqual(await askAgain("Cuatro"), [second, third]);
         assert.deepEqual(await askAgain("Cinco"), [third, { question: "¿Más?", answer: "Cuatro" }]);
+        assert.equal(await above(), 3);
       });
 
-      await step("it leaves out the oldest answers if they are too long for the server", async () => {
+      await step("it does not send the oldest answers if they are too long for the server", async () => {
         await askAgain("a".repeat(15_000));
         await askAgain("b".repeat(15_000));
         assert.deepEqual((await askAgain("Seis")).map(({ answer }) => answer[0]), ["b"]);
       });
 
-      await step("it can forget the answers, or not remember any", async () => {
-        await click("forget");
-        await waitFor("the history is hidden", () => get("history", "hidden"));
-        assert.deepEqual(await askAgain("Siete"), []);
-        await says("history-status", "With the last answer");
-        await setRemembered(0);
-        await waitFor("the history is hidden", () => get("history", "hidden"));
-        await askAgain("Ocho");
-        assert.deepEqual(await askAgain("Nueve"), []);
+      await step("a long answer is shown from its beginning, and a short one at the end", async () => {
+        await askAgain("Un párrafo.\n\n".repeat(80));
+        const place = () => run(`(() => {
+          const chat = document.getElementById("chat");
+          const top = chat.lastElementChild.getBoundingClientRect().top - chat.getBoundingClientRect().top;
+          return { top, left: chat.scrollHeight - chat.scrollTop - chat.clientHeight };
+        })()`);
+        const long = await place();
+        assert(long.top >= 0 && long.top < 20 && long.left > 100, JSON.stringify(long));
+        await askAgain("Corta");
+        assert((await place()).left < 2);
+        await click("show-settings"); // it leaves less room for the chat
+        await waitFor("the end is still shown", async () => (await place()).left < 2);
+        await click("show-settings");
       });
 
-      await step("it reads the answer aloud, in its language, while the reading waits", async () => {
-        const spanish = "El volcán está junto al lago, y desde allí se puede ver la nieve de la cumbre.";
+      await step("a new chat begins from nothing, and it can send no answers", async () => {
+        await click("new-chat");
+        await waitFor("the chat is empty", async () => (await messages()).length === 0);
+        assert.equal(await get("new-chat", "hidden"), true);
+        assert.deepEqual(await askAgain("Siete"), []);
+        await set("remembered", 0);
+        assert.equal(await above(), 1);
+        assert.deepEqual(await askAgain("Ocho"), []);
+        assert.equal(await above(), 2);
+        await set("remembered", 3);
+        assert.equal(await above(), -1);
+        await click("new-chat");
+        await waitFor("the chat is empty", async () => (await messages()).length === 0);
+      });
+
+      const playing = () => run(`[...document.querySelectorAll("#chat .play")].map(({ textContent }) => textContent).join()`);
+      const plays = (expected) => waitFor(`the buttons are ${expected}`, async () => (await playing()) === expected);
+      const spanish = "El volcán está junto al lago, y desde allí se puede ver la nieve de la cumbre.";
+      const english = "The volcano is next to the lake, and the snow of the summit can be seen from there.";
+
+      await step("it reads an answer aloud, in its language, while the reading waits", async () => {
         await askAgain(spanish);
         await readPage();
         await says("status", "Reading · Paragraph 1");
-        assert.equal(await get("speak", "textContent"), "Play");
-        await click("speak");
+        await plays("Play");
+        await last(".play", "click()");
         await says("status", "Paused · Paragraph 1");
         await waitFor("the answer sounds", async () => (await get("answer-audio", "currentTime")) > 0);
         assert.deepEqual([server.speeches.at(-1), server.voice], [spanish, "prueba"]);
@@ -395,23 +449,25 @@ async function testWithFakeServers() {
         await click("slower");
       });
 
-      await step("the answer can be paused and resumed, and gives way to the reading", async () => {
-        await click("speak");
+      await step("an answer can be paused and resumed, and gives way to the reading", async () => {
+        await last(".play", "click()");
         assert.equal(await get("answer-audio", "paused"), true);
         const position = await get("answer-audio", "currentTime");
-        await click("speak");
+        await last(".play", "click()");
         await waitFor("it goes on", async () => (await get("answer-audio", "currentTime")) > position);
+        assert.equal(await get("toggle", "title"), "Play");
         await click("toggle");
         await says("status", "Reading · Paragraph 1");
+        assert.equal(await get("toggle", "title"), "Pause");
         assert.equal(await get("answer-audio", "paused"), true);
-        await says("speak", "Play");
+        await plays("Play");
         const before = server.speeches.length;
-        await click("speak");
-        await says("speak", "Pause");
+        await last(".play", "click()");
+        await plays("Pause");
         await run(`{ const audio = document.getElementById("answer-audio"); audio.currentTime = audio.duration - 0.2; }`);
-        await says("speak", "Play"); // it ended
+        await plays("Play"); // it ended
         assert.equal(await get("audio", "paused"), true);
-        await click("speak"); // from the beginning, without generating it again
+        await last(".play", "click()"); // from the beginning, without generating it again
         await waitFor("it starts again", async () => (await get("answer-audio", "paused")) === false && (await get("answer-audio", "currentTime")) < 5);
         assert(server.speeches.slice(before).every((text) => /^(One|Two|Three)\.$/.test(text)));
       });
@@ -419,25 +475,49 @@ async function testWithFakeServers() {
       await step("recording silences the answer", async () => {
         await record(200);
         assert.equal(await run(`document.getElementById("answer-audio").hasAttribute("src")`), false);
-        assert.equal(await get("speak", "disabled"), true);
+        assert.equal(await run(`document.querySelector("#chat .play").disabled`), true);
         await click("discard");
-        await waitFor("it can be read again", async () => (await get("speak", "disabled")) === false);
+        await waitFor("it can be read again", () => run(`!document.querySelector("#chat .play").disabled`));
+        await click("stop");
       });
 
-      await step("a new answer is read in English, and errors are shown", async () => {
-        const english = "The volcano is next to the lake, and the snow of the summit can be seen from there.";
+      await step("one answer is read at a time, and errors are shown", async () => {
         await askAgain(english);
-        await click("speak");
+        await last(".play", "click()");
         await waitFor("it is read", () => server.speeches.at(-1) === english);
         assert.equal(server.voice, "test");
-        await click("stop");
-        await askAgain("Otra respuesta");
-        assert.equal(await get("answer-audio", "paused"), true);
+        await plays("Play,Pause");
+        await run(`document.querySelector("#chat .play").click()`);
+        await plays("Pause,Play");
+        await waitFor("the other one is read", () => server.speeches.at(-1) === spanish);
         server.mute = true;
-        await click("speak");
-        await says("question-status", "failed to read the answer");
-        await says("speak", "Play");
+        await last(".play", "click()");
+        await shows("failed to read the answer");
+        await plays("Play,Play");
         server.mute = false;
+        await last(".play", "click()");
+        await plays("Play,Pause");
+        assert(!(await messages()).at(-1).includes("failed"));
+      });
+
+      await step("answers are read when they arrive, if the settings say so", async () => {
+        await click("read-answers");
+        await askAgain("Llega y se lee.");
+        await plays("Play,Play,Pause");
+        await waitFor("it is read", () => server.speeches.at(-1) === "Llega y se lee.");
+        await click("read-answers");
+        await click("new-chat");
+        await waitFor("it is silent", () => run(`!document.getElementById("answer-audio").hasAttribute("src")`));
+      });
+
+      await step("only one box is open at the top", async () => {
+        const open = async () => [await get("text-box", "hidden"), await get("settings-box", "hidden")].map((hidden) => !hidden);
+        await click("show-settings");
+        assert.deepEqual(await open(), [false, true]);
+        await click("show-text");
+        assert.deepEqual(await open(), [true, false]);
+        await click("show-text");
+        assert.deepEqual(await open(), [false, false]);
       });
 
       await step("the longest recording ends by itself, within the limit", async () => {
@@ -480,7 +560,7 @@ async function testWithFakeServers() {
         await click("record");
         await says("question-status", "Cannot reach the STT server");
         await click("ask");
-        await says("question-status", "Cannot reach the answer server");
+        await shows("Cannot reach the answer server");
       });
     });
   } finally {

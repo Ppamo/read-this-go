@@ -31,6 +31,7 @@ Open `http://monet.ppamo:5002` in a browser to try the voices: write a text and 
 | `GET /speech` | WAV audio, sent while it is generated. Query: `text`, `voice` (an `id`), and optional `length_scale` (1 is normal, 0.5 is twice as fast) |
 | `POST /synthesize` | A complete WAV file, sent once it is all generated. JSON body with the same fields |
 | `GET /health` | 200 once every voice is loaded |
+| `POST /v1/audio/speech`, `GET /v1/models` | The same as in OpenAI's API, for [LiteLLM](#litellm) |
 
 ```sh
 curl -d '{"text": "Hola, esta es una prueba.", "voice": "es_MX-claude-high"}' \
@@ -47,6 +48,41 @@ The server first removes what only makes sense on screen: emojis, list bullets, 
 
 Chunks are synthesized one at a time, because each uses all the CPUs the container is allowed. Simultaneous clients take turns. If you change `cpus` in `compose.yaml`, change `TTS_THREADS` too.
 
+### LiteLLM
+
+The server also understands the speech requests of OpenAI's API, so [LiteLLM](https://docs.litellm.ai/docs/text_to_speech) can offer it as one more model. Add it to `config.yaml`:
+
+```yaml
+model_list:
+  - model_name: read-this
+    litellm_params:
+      model: openai/piper
+      api_base: http://monet.ppamo:5002/v1
+      api_key: none  # not checked, but without it LiteLLM may send the key of OpenAI
+    model_info:
+      mode: audio_speech
+      health_check_voice: es_MX-claude-high  # LiteLLM would try "alloy", which is not here
+```
+
+To add it from LiteLLM's web page instead, the provider is **OpenAI-Compatible**, the model `piper`, and the mode `audio_speech`. The provider **Custom** does not work: it fails with "Unable to map the custom llm provider". `health_check_voice` goes in the model info, as JSON: `{"health_check_voice": "es_MX-claude-high"}`.
+
+The host where LiteLLM runs must resolve `monet.ppamo`. Then, with the address and a key of LiteLLM:
+
+```sh
+curl http://llm:4000/v1/audio/speech -o test.mp3 \
+  -H "Authorization: Bearer $LITELLM_KEY" -H 'Content-Type: application/json' \
+  -d '{"model": "read-this", "voice": "es_MX-claude-high", "input": "Hola, esta es una prueba."}'
+```
+
+| Field | Content |
+|---|---|
+| `input` | The text |
+| `voice` | An `id` of `GET /voices`. The names of OpenAI's voices are not valid |
+| `response_format` | `mp3`, the default, which is sent while it is generated, or `wav`, sent once it is complete |
+| `speed` | From 0.25 to 4. 1 is normal, 2 is twice as fast |
+
+Other fields are ignored, `model` too, because there is only one. Errors have the format of OpenAI's.
+
 ### Adding a voice
 
 Add a [Piper voice](https://huggingface.co/rhasspy/piper-voices) to `VOICES` in `Dockerfile` and rebuild. The extension picks it up the next time the browser starts or the side panel opens.
@@ -57,28 +93,30 @@ Requires Chrome or Chromium 116 or later. See [how to install it](extension/INST
 
 The extension only sends the text and plays the audio that the server streams back. It keeps the audio of the current paragraph in memory, so **Back** does not generate it again. Once that audio has arrived, it downloads the next paragraph's, so there is no wait between them.
 
-To read text, select it, right-click, and choose a voice under **Read-This**. For other sources, click the extension's icon and paste the text into the side panel. Closing the panel stops the reading. Closing the tab that the text came from, or its window, while it is read or paused also closes the panel. Pasted text does not depend on any tab.
+To read text, select it, right-click, and choose a voice under **Read-This**. For other sources, click the extension's icon and paste the text into the side panel. The clipboard button at the top opens and closes the box for it. Closing the panel stops the reading. Closing the tab that the text came from, or its window, while it is read or paused also closes the panel. Pasted text does not depend on any tab.
 
 To read a page from a given point, right-click on a paragraph and choose a voice under **Read from here in…**. The extension highlights that paragraph, reads it, and moves on to the next one until the end. **Next** in the side panel skips the current paragraph. **Back** starts it again, and a double click goes to the previous one. If the page marks its main content (`<main>` or a single `<article>`), only that is read. Menus, sidebars, and footers are left out, unless you start in one of them. Hidden text is never read.
 
 Chrome does not tell extensions which paragraph was right-clicked, so a small script (`extension/modes/page-content.js`) runs in every page to remember it. This is why Chrome says that the extension can read and change data on all websites. The script sends nothing until you choose a voice.
 
-The extension reads the available voices from the server when the browser starts and when the side panel opens. If the server's address changes, set it under **Settings** in the side panel. To change the default for new installs, edit `extension/config.js` and `host_permissions` in `extension/manifest.json`.
+The extension reads the available voices from the server when the browser starts and when the side panel opens. If the server's address changes, set it in the settings, which the last button at the top of the side panel opens. To change the default for new installs, edit `extension/config.js` and `host_permissions` in `extension/manifest.json`.
 
 ### Asking
 
-**Record**, in the side panel, pauses the reading and records a question of up to 30 seconds, in Spanish or English. **Finish** sends it to the STT server, and the text appears in a box where it can be corrected. The question can also be written there. **Ask** sends it to the server that answers, and shows what the language model says. **Discard** cancels at any moment. After a recording, the reading goes on only when **Play** is pressed.
+The questions and their answers are a chat, in the middle of the side panel. A question can be written in the box at the bottom, or spoken: the microphone pauses the reading and records up to 30 seconds, in Spanish or English. **Finish** sends the recording to the STT server, and the text appears in the box, where it can be corrected. The arrow, or **Enter**, sends the question to the server that answers; **Shift+Enter** begins a new line. **Discard** drops a recording. **Cancel** stops waiting for an answer, and takes the question back to the box, or leaves it in the chat if there is already another one in the box. A question that failed or was cancelled can be tried again from the chat. After a recording, the reading goes on only when its play button is pressed.
 
 These go with each question:
 
-- **The paragraph** that was being read when the person began to speak or to write, even if the reading went on, or the last one if it stopped. The line **About** shows which one it is. With selected or pasted text, it is all of that text.
-- **The paragraphs before and after it**, if **Include the previous and next paragraphs** is on. Selected and pasted text has none.
+- **The paragraph** that was being read when the person began to speak or to write, even if the reading went on, or the last one if it stopped. The line **About** shows which one it is, and then the chat does, above the question. With selected or pasted text, it is all of that text.
+- **The paragraphs before and after it**, if **Nearby text** is on. Selected and pasted text has none.
 - **The address of the page**, which pasted text does not have. The server removes its parameters before the model sees it, and the model does not open the page.
-- **The last questions and their answers**, so that one question can follow from another. There are three unless **Previous answers to send with each question**, under **Settings**, says another number, from 0 to 20. They can be about other pages. If they add up to more than 20,000 characters, the oldest are left out. The extension keeps them in memory, also when the side panel closes, until the browser closes or **Forget** is pressed. Questions that failed or were discarded are not kept.
+- **The last questions and their answers**, so that one question can follow from another. There are three unless **Previous answers to send with each question**, in the settings, says another number, from 0 to 20. They can be about other pages. If they add up to more than 20,000 characters, the oldest are left out. A line in the chat shows which messages are not sent.
 
-Nothing is sent to the model until **Ask** is pressed.
+Nothing is sent to the model until the question is sent.
 
-**Play**, next to the answer, reads it aloud at the same speed as the rest, with a voice for the language it is written in. If that is not clear, as in very short answers, it uses the language chosen for the questions. The reading pauses, and keeps its place until its own **Play** is pressed.
+The chat shows the last 50 questions that were answered. They are kept in memory, also when the side panel closes, and all the windows share them. They are lost when the browser closes, or with **New chat**. Questions that failed or were cancelled are lost when the panel closes.
+
+**Play**, under each answer, reads it aloud at the same speed as the rest, with a voice for the language it is written in. If that is not clear, as in very short answers, it uses the language chosen for the questions. The reading pauses, and keeps its place until its own play button is pressed.
 
 Chrome does not ask for permission to use the microphone in a side panel. The first time, the extension opens a page in a tab to ask for it.
 
@@ -86,25 +124,27 @@ The microphone is on only while recording, and closing the panel turns it off. W
 
 | File in `extension/` | What it does |
 |---|---|
-| `question.js` | The buttons, the question and the answer |
-| `answer.js` | Shows the answer, and reads it aloud |
-| `history.js` | Keeps the last questions and answers |
+| `question.js` | The box for the question: recording, writing and sending |
+| `chat.js` | Shows the questions and the answers |
+| `speaker.js` | Reads the answers aloud |
+| `history.js` | Keeps the last questions and answers, and chooses which to send |
 | `recorder.js` | Records, and converts to WAV, 16-bit PCM, 16,000 Hz, mono |
 | `stt.js` | Talks to the STT server, and lists the languages |
 | `llm.js` | Talks to the server that answers |
 | `request.js` | What `stt.js` and `llm.js` share: time limits and errors |
 | `microphone.html` | Asks for permission |
 
-The reading works without the other two servers, and written questions do not need the STT server. Their addresses are also under **Settings**, and the defaults are in `extension/config.js`.
+The reading works without the other two servers, and written questions do not need the STT server. Their addresses are also in the settings, and the defaults are in `extension/config.js`.
 
 If the server cannot be reached from a Mac, allow the browser under System Settings > Privacy & Security > Local Network.
 
-Two more options under **Settings** apply as soon as they are changed:
+Three more options in the settings apply as soon as they are changed:
 
 | Option | Default | Effect |
 |---|---|---|
 | **Preload the next paragraph** | On | Without it, the audio of each paragraph is requested when the one before it ends |
 | **Pause between paragraphs (seconds)** | 0.6 | From 0 to 10, at any speed. It is a minimum: the pause is longer if the audio is not ready by then. The short silence that voices leave at the start and end is added to it. **Next** and **Back** do not wait |
+| **Read the answers aloud when they arrive** | Off | It pauses the reading, if it is going on |
 
 ### Adding a reading mode
 
