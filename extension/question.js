@@ -1,3 +1,5 @@
+import { Answer } from "./answer.js";
+import * as history from "./history.js";
 import { ask } from "./llm.js";
 import { MAX_SECONDS, Recorder } from "./recorder.js";
 import { announce, languages, transcribe } from "./stt.js";
@@ -9,6 +11,7 @@ export class Question {
   #settings;
   #current;
   #changed;
+  #answer;
   #state = "idle"; // or "opening" the microphone, "recording", "transcribing", "asking"
   #recorder = null;
   #controller = null; // of what is in progress, to discard it
@@ -19,15 +22,17 @@ export class Question {
   #spokenContext = null; // of the one being recorded or transcribed
 
   /**
-   * `settings` has the addresses `sttServer` and `answerServer`, the `language`,
-   * and whether to send the `neighbours`. `current` returns what was read last, or
+   * `settings` has what Answer needs, the addresses `sttServer` and `answerServer`,
+   * whether to send the `neighbours`, and how many answers are `remembered`. `current` returns what was read last, or
    * null: call contextChanged() when it changes. `changed` is called when the
-   * state changes, to pause and resume the reading.
+   * state changes, or the answer begins or ceases to be read aloud, to pause and
+   * resume the reading.
    */
   constructor(settings, current, changed) {
     this.#settings = settings;
     this.#current = current;
     this.#changed = changed;
+    this.#answer = new Answer(settings, changed, (message) => this.#show(message, true));
     $("language").replaceChildren(...languages.map(({ id, name }) => new Option(name, id)));
     $("language").value = settings.language;
     $("language").onchange = ({ target }) => {
@@ -42,6 +47,9 @@ export class Question {
       chrome.storage.local.set({ neighbours: target.checked });
     };
     $("ask").onclick = () => this.#ask();
+    $("forget").onclick = () => history.keep(0);
+    history.watch(showHistory);
+    history.load().then(showHistory);
     $("question").oninput = ({ target }) => {
       this.#context = target.value.trim() ? this.#context ?? this.#current() : null;
       this.#render();
@@ -55,9 +63,31 @@ export class Question {
     return this.#state === "opening" || this.#state === "recording";
   }
 
-  /** Whether the TTS server should be left free, because the STT server runs on the same machine. */
+  /** Whether the answer is being read aloud, so nothing else should sound. */
+  get speaking() {
+    return this.#answer.speaking;
+  }
+
+  /**
+   * Whether the TTS server should not get ready what comes next: the STT server
+   * runs on the same machine, and the answer goes first.
+   */
   get busy() {
+    return this.#transcribes || this.speaking;
+  }
+
+  get #transcribes() {
     return this.listening || this.#state === "transcribing";
+  }
+
+  /** Pauses the answer, if it is being read. */
+  quiet() {
+    if (this.speaking) this.#answer.pause();
+  }
+
+  /** Call it when the `speed` in the settings changes. */
+  setSpeed() {
+    this.#answer.setSpeed();
   }
 
   contextChanged() {
@@ -67,6 +97,7 @@ export class Question {
   async #record() {
     const controller = (this.#controller = new AbortController());
     this.#spokenContext = this.#current();
+    this.#answer.close();
     this.#set("opening", "Opening the microphone…");
     try {
       if ((await microphonePermission()).state !== "granted") {
@@ -124,24 +155,23 @@ export class Question {
 
   async #ask() {
     const { signal } = (this.#controller = new AbortController());
-    this.#showAnswer("");
+    this.#answer.show("");
     this.#startClock("asking", (seconds) => `Waiting for the answer… ${seconds} s`);
     const { paragraph, previous, next, url } = this.#context ?? this.#current() ?? {};
     const context = { paragraph, url, ...(this.#settings.neighbours && { previous, next }) };
+    const question = $("question").value.trim();
     try {
-      const { answer, complete } = await ask(this.#settings.answerServer, $("question").value.trim(), context, signal);
+      const before = await history.load();
       if (signal.aborted) return;
-      this.#showAnswer(answer);
+      const { answer, complete } = await ask(this.#settings.answerServer, question, { ...context, history: before }, signal);
+      if (signal.aborted) return;
+      await history.remember(question, answer, this.#settings.remembered);
+      this.#answer.show(answer);
       this.#context = null; // the next question can be about something else
       this.#end(complete ? "" : "The answer was too long, and it is cut.");
     } catch (error) {
       if (!signal.aborted) this.#end(error.message, true);
     }
-  }
-
-  #showAnswer(text) {
-    $("answer").textContent = text;
-    $("answer-box").hidden = !text;
   }
 
   #discard() {
@@ -178,6 +208,7 @@ export class Question {
     $("record").classList.toggle("recording", this.#state === "recording");
     $("discard").disabled = idle;
     $("language").disabled = !idle;
+    $("speak").disabled = this.#transcribes;
     $("ask").disabled = !idle || !$("question").value.trim();
     const context = this.#spokenContext ?? this.#context ?? this.#current();
     $("about").textContent = `About: ${describe(context)}`;
@@ -190,6 +221,11 @@ export class Question {
       if (permission.state === "granted" && this.#state === "idle") this.#show("The microphone is allowed. Press Record.");
     };
   }
+}
+
+function showHistory({ length }) {
+  $("history").hidden = !length;
+  $("history-status").textContent = length === 1 ? "With the last answer" : `With the last ${length} answers`;
 }
 
 /** Such as "Paragraph 2 of 9 · example.com". Selected and pasted text has no label. */

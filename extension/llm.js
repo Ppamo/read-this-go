@@ -5,7 +5,7 @@ const TIMEOUT = 130_000; // a little more than the server's own limit
 
 /**
  * Asks a `question`. The `context` is what it is about: `paragraph`, `previous`,
- * `next` and `url`, all optional. Returns the text, and whether it is complete.
+ * `next`, `url` and the `history` of history.js, all optional. Returns the text, and whether it is complete.
  */
 export async function ask(server, question, context, signal) {
   const response = await request(NAME, server, "/v1/ask", {

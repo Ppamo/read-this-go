@@ -19,11 +19,11 @@ Open <http://monet.ppamo:5002> in the browser. If the voice test page does not l
 - **Text on a page:** select it, right-click, and choose a voice under **Read This**.
 - **A page, from a paragraph to the end:** right-click on the paragraph and choose a voice under **Read from here in…**. The current paragraph is highlighted. **Next**, in the side panel, skips to the following one. **Back** starts the paragraph again, and a double click goes to the previous one.
 - **Any other text:** click the extension's icon, paste the text, and choose a voice.
-- **Ask about what you hear:** in the side panel, choose the language, press **Record**, speak, and press **Finish**. The text appears below, where you can correct it, or write a question without recording. Press **Ask** to get the answer. The paragraph you were at goes with the question, and so do those around it unless you turn that off. Recording pauses the reading; press **Play** to go on. The first time, a tab opens to ask for the microphone: choose **Allow**, close it, and press **Record** again.
+- **Ask about what you hear:** in the side panel, choose the language, press **Record**, speak, and press **Finish**. The text appears below, where you can correct it, or write a question without recording. Press **Ask** to get the answer, and **Play**, next to it, to hear it. The paragraph you were at goes with the question, and so do those around it unless you turn that off. The last three answers go too, so you can ask "and when was that?"; **Forget** starts again from nothing. Recording pauses the reading; press **Play** to go on. The first time, a tab opens to ask for the microphone: choose **Allow**, close it, and press **Record** again.
 
 **Stop**, or closing the side panel, ends the reading. The side panel closes by itself if you close the tab, or the window, that is being read.
 
-Under **Settings**, in the side panel, you can change the pause between paragraphs, and turn off the preloading of the next one.
+Under **Settings**, in the side panel, you can change the pause between paragraphs, turn off the preloading of the next one, and choose how many previous answers go with each question, from 0 to 20.
 
 ## Update
 

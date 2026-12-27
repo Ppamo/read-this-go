@@ -16,6 +16,9 @@ h2, h3 { font-size: 1em; }
 .wide { min-width: 80px; }
 #speed { min-width: 3em; text-align: center; font-variant-numeric: tabular-nums; }
 audio { width: 100%; flex-shrink: 0; }
+#history-status, #answer-title { flex: 1; }
+#answer-box { display: grid; gap: 6px; }
+[hidden] { display: none !important; }
 p { margin: 0; min-height: 1.4em; }
 .error { color: light-dark(#b00020, #ff8a8a); }
 form, .options { display: grid; gap: 6px; padding-top: 8px; }

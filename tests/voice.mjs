@@ -45,10 +45,15 @@ function startServer() {
     response.setHeader("Access-Control-Allow-Headers", "*");
     if (request.method === "OPTIONS") return response.end();
     const json = (status, value) => response.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(value));
-    if (url.pathname === "/voices") return json(200, [{ id: "test", name: "test", language_name: "Test" }]);
+    if (url.pathname === "/voices") return json(200, [
+      { id: "test", name: "test", language: "en-US", language_name: "English" },
+      { id: "prueba", name: "prueba", language: "es-MX", language_name: "Spanish" },
+    ]);
     if (url.pathname === "/health") return json(200, {});
     if (url.pathname === "/speech") {
       server.speeches.push(url.searchParams.get("text"));
+      server.voice = url.searchParams.get("voice");
+      if (server.mute) return response.writeHead(500).end();
       return response.end(speech);
     }
     if (url.pathname === "/v1/prepare") {
@@ -247,6 +252,9 @@ async function testWithFakeServers() {
         box.dispatchEvent(new Event("input"));
       }`);
       const url = "https://example.com/story?id=1";
+      const first = { question: "¿Qué es dos?", answer: "Es <b>dos</b>.\nY punto." };
+      const second = { question: "¿Y tres?", answer: "Tres" };
+      const third = { question: "¿Qué?", answer: "Tres" };
 
       await step("without a question, it cannot ask", async () => {
         await write("  ");
@@ -275,7 +283,7 @@ async function testWithFakeServers() {
         assert.equal(await get("ask", "disabled"), true);
         assert.equal(await get("record", "disabled"), true);
         await waitFor("the question arrives", () => server.questions.length === 1);
-        assert.deepEqual(server.questions[0], { question: "¿Qué es dos?", paragraph: "Two.", previous: "One.", next: "Three.", url });
+        assert.deepEqual(server.questions[0], { question: "¿Qué es dos?", paragraph: "Two.", previous: "One.", next: "Three.", url, history: [] });
       });
 
       await step("discarding a question closes the connection, and keeps its text", async () => {
@@ -298,6 +306,9 @@ async function testWithFakeServers() {
         assert.equal(await get("question-status", "textContent"), "");
         assert.equal(server.questions.at(-1).paragraph, "Two.");
         await says("about", "Paragraph 3 of 3"); // for the next question
+        // What was discarded or failed is not remembered.
+        assert(server.questions.every(({ history }) => history.length === 0));
+        await says("history-status", "With the last answer");
       });
 
       await step("a written question, after the reading stops, goes without neighbours if they are not wanted", async () => {
@@ -307,7 +318,7 @@ async function testWithFakeServers() {
         server.reply = [200, { answer: "Tres", complete: false }];
         await click("ask");
         await says("question-status", "it is cut");
-        assert.deepEqual(server.questions.at(-1), { question: "¿Y tres?", paragraph: "Three.", url });
+        assert.deepEqual(server.questions.at(-1), { question: "¿Y tres?", paragraph: "Three.", url, history: [first] });
         assert.equal(await run(`chrome.storage.local.get("neighbours").then(({ neighbours }) => neighbours)`), false);
         await click("neighbours");
       });
@@ -319,8 +330,114 @@ async function testWithFakeServers() {
         await write("¿Qué?");
         await click("ask");
         await says("question-status", "it is cut");
-        assert.deepEqual(server.questions.at(-1), { question: "¿Qué?", paragraph: "Texto pegado." });
+        assert.deepEqual(server.questions.at(-1), { question: "¿Qué?", paragraph: "Texto pegado.", history: [first, second] });
         await click("stop");
+      });
+
+      const setRemembered = (count) => run(`{
+        const box = document.getElementById("remembered");
+        box.value = "${count}";
+        box.dispatchEvent(new Event("change"));
+      }`);
+      const askAgain = async (answer) => {
+        const before = server.questions.length;
+        server.reply = [200, { answer, complete: true }];
+        await write("¿Más?");
+        await click("ask");
+        await waitFor("the answer is shown", async () => server.questions.length > before && (await get("ask", "disabled")) === false);
+        return server.questions.at(-1).history;
+      };
+
+      await step("it remembers as many answers as the settings say, also after the panel closes", async () => {
+        await says("history-status", "With the last 3 answers");
+        await setRemembered(2);
+        await says("history-status", "With the last 2 answers");
+        await setRemembered(21); // over the limit
+        assert.equal(await get("remembered", "value"), "2");
+        await run("location.reload()");
+        await sleep(300);
+        await says("history-status", "With the last 2 answers");
+        assert.equal(await get("remembered", "value"), "2");
+        assert.deepEqual(await askAgain("Cuatro"), [second, third]);
+        assert.deepEqual(await askAgain("Cinco"), [third, { question: "¿Más?", answer: "Cuatro" }]);
+      });
+
+      await step("it leaves out the oldest answers if they are too long for the server", async () => {
+        await askAgain("a".repeat(15_000));
+        await askAgain("b".repeat(15_000));
+        assert.deepEqual((await askAgain("Seis")).map(({ answer }) => answer[0]), ["b"]);
+      });
+
+      await step("it can forget the answers, or not remember any", async () => {
+        await click("forget");
+        await waitFor("the history is hidden", () => get("history", "hidden"));
+        assert.deepEqual(await askAgain("Siete"), []);
+        await says("history-status", "With the last answer");
+        await setRemembered(0);
+        await waitFor("the history is hidden", () => get("history", "hidden"));
+        await askAgain("Ocho");
+        assert.deepEqual(await askAgain("Nueve"), []);
+      });
+
+      await step("it reads the answer aloud, in its language, while the reading waits", async () => {
+        const spanish = "El volcán está junto al lago, y desde allí se puede ver la nieve de la cumbre.";
+        await askAgain(spanish);
+        await readPage();
+        await says("status", "Reading · Paragraph 1");
+        assert.equal(await get("speak", "textContent"), "Play");
+        await click("speak");
+        await says("status", "Paused · Paragraph 1");
+        await waitFor("the answer sounds", async () => (await get("answer-audio", "currentTime")) > 0);
+        assert.deepEqual([server.speeches.at(-1), server.voice], [spanish, "prueba"]);
+        assert.equal(await get("audio", "paused"), true);
+        await click("faster");
+        assert.equal(await get("answer-audio", "playbackRate"), 1.05);
+        await click("slower");
+      });
+
+      await step("the answer can be paused and resumed, and gives way to the reading", async () => {
+        await click("speak");
+        assert.equal(await get("answer-audio", "paused"), true);
+        const position = await get("answer-audio", "currentTime");
+        await click("speak");
+        await waitFor("it goes on", async () => (await get("answer-audio", "currentTime")) > position);
+        await click("toggle");
+        await says("status", "Reading · Paragraph 1");
+        assert.equal(await get("answer-audio", "paused"), true);
+        await says("speak", "Play");
+        const before = server.speeches.length;
+        await click("speak");
+        await says("speak", "Pause");
+        await run(`{ const audio = document.getElementById("answer-audio"); audio.currentTime = audio.duration - 0.2; }`);
+        await says("speak", "Play"); // it ended
+        assert.equal(await get("audio", "paused"), true);
+        await click("speak"); // from the beginning, without generating it again
+        await waitFor("it starts again", async () => (await get("answer-audio", "paused")) === false && (await get("answer-audio", "currentTime")) < 5);
+        assert(server.speeches.slice(before).every((text) => /^(One|Two|Three)\.$/.test(text)));
+      });
+
+      await step("recording silences the answer", async () => {
+        await record(200);
+        assert.equal(await run(`document.getElementById("answer-audio").hasAttribute("src")`), false);
+        assert.equal(await get("speak", "disabled"), true);
+        await click("discard");
+        await waitFor("it can be read again", async () => (await get("speak", "disabled")) === false);
+      });
+
+      await step("a new answer is read in English, and errors are shown", async () => {
+        const english = "The volcano is next to the lake, and the snow of the summit can be seen from there.";
+        await askAgain(english);
+        await click("speak");
+        await waitFor("it is read", () => server.speeches.at(-1) === english);
+        assert.equal(server.voice, "test");
+        await click("stop");
+        await askAgain("Otra respuesta");
+        assert.equal(await get("answer-audio", "paused"), true);
+        server.mute = true;
+        await click("speak");
+        await says("question-status", "failed to read the answer");
+        await says("speak", "Play");
+        server.mute = false;
       });
 
       await step("the longest recording ends by itself, within the limit", async () => {

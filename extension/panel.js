@@ -1,4 +1,5 @@
 import { DEFAULT_ANSWER_SERVER, DEFAULT_SERVER, DEFAULT_STT_SERVER } from "./config.js";
+import { keep, MAX_REMEMBERED } from "./history.js";
 import { checkServer as checkAnswerServer } from "./llm.js";
 import { modes } from "./modes/index.js";
 import { selection } from "./modes/selection.js";
@@ -17,6 +18,7 @@ const DEFAULT_SETTINGS = {
   answerServer: DEFAULT_ANSWER_SERVER,
   language: languages[0].id, // of the questions
   neighbours: true, // send them with the questions
+  remembered: 3, // answers, to send them with the next question
   speed: 1,
   preload: true,
   pause: 0.6, // seconds between paragraphs, at any speed
@@ -38,6 +40,7 @@ const audio = $("audio");
 // The browser's own controls can also start it.
 audio.onplay = () => {
   if (question.listening) audio.pause();
+  else question.quiet();
 };
 audio.onwaiting = () => showStatus("Generating speech…");
 audio.onplaying = () => {
@@ -54,10 +57,10 @@ const player = new Player(audio, {
   failed: () => stop("The TTS server could not be reached, or it failed to read the text."),
 });
 
-// The reading waits while the person speaks, and goes on only when they press
-// Play. The next paragraph is not preloaded until the question is ready.
+// The reading waits while the person speaks, or the answer is read, and goes on
+// only when they press Play. The next paragraph is not preloaded until then.
 const question = new Question(settings, () => context, () => {
-  if (question.listening) audio.pause();
+  if (question.listening || question.speaking) audio.pause();
   if (question.busy) player.stopPreloading();
   else preloadNext();
   updateButtons();
@@ -65,6 +68,7 @@ const question = new Question(settings, () => context, () => {
 
 /** Reads what a mode finds, one segment after another. See modes/index.js. */
 function read(mode, data, voice) {
+  question.quiet();
   stop();
   reading = { segments: mode.read(data), voice, tabId: data.tabId, url: data.url, segment: null, heard: false };
   move("next");
@@ -113,7 +117,7 @@ function preloadNext() {
 }
 
 function play() {
-  if (question.listening) return showStatus("Paused");
+  if (question.listening || question.speaking) return showStatus("Paused");
   audio.play().catch((error) => {
     // Autoplay was blocked: wait for the user to press Play.
     if (error.name === "NotAllowedError") showStatus("Paused");
@@ -174,7 +178,11 @@ function renderVoices() {
   }));
 }
 
-$("toggle").onclick = () => (audio.paused ? play() : audio.pause());
+$("toggle").onclick = () => {
+  if (!audio.paused) return audio.pause();
+  question.quiet();
+  play();
+};
 $("next").onclick = () => move("next");
 // `detail` counts the clicks made in a row, and is 0 for the keyboard.
 $("back").onclick = ({ detail }) => {
@@ -189,6 +197,7 @@ function changeSpeed(change) {
   settings.speed = Math.round((settings.speed + change) * 100) / 100;
   chrome.storage.local.set({ speed: settings.speed });
   setSpeed();
+  question.setSpeed();
   showSpeed();
 }
 
@@ -210,15 +219,23 @@ $("preload").onchange = ({ target }) => {
   else player.cancelPreload();
 };
 
-$("pause").value = settings.pause;
-$("pause").onchange = ({ target }) => {
-  // An empty box counts as valid, but is not a number.
-  if (target.validity.valid && target.value) {
-    settings.pause = target.valueAsNumber;
-    chrome.storage.local.set({ pause: settings.pause });
-  }
-  target.value = settings.pause;
-};
+/** Saves the number in the box `key` as the setting with that name. */
+function numberSetting(key, changed = () => {}) {
+  $(key).value = settings[key];
+  $(key).onchange = ({ target }) => {
+    // An empty box counts as valid, but is not a number.
+    if (target.validity.valid && target.value) {
+      settings[key] = target.valueAsNumber;
+      chrome.storage.local.set({ [key]: settings[key] });
+      changed(settings[key]);
+    }
+    target.value = settings[key];
+  };
+}
+
+numberSetting("pause");
+$("remembered").max = MAX_REMEMBERED;
+numberSetting("remembered", keep);
 
 /** Saves the address in a form as the setting `key`. `test` returns what to say if it works. */
 function serverForm(form, key, test) {

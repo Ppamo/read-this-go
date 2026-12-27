@@ -39,9 +39,17 @@
       <textarea id="question" rows="3" maxlength="2000" placeholder="Press Record and speak, or write here."></textarea>
       <p id="about"></p>
       <label><input id="neighbours" type="checkbox"> Include the previous and next paragraphs</label>
+      <div id="history" class="row" hidden>
+        <span id="history-status"></span>
+        <button id="forget" title="Forget the questions and answers so far">Forget</button>
+      </div>
       <button id="ask">Ask</button>
       <div id="answer-box" role="region" aria-labelledby="answer-title" hidden>
-        <h3 id="answer-title">Answer</h3>
+        <div class="row">
+          <h3 id="answer-title">Answer</h3>
+          <button id="speak" aria-label="Play the answer">Play</button>
+        </div>
+        <audio id="answer-audio"></audio>
         <div id="answer"></div>
       </div>
     </section>
@@ -52,6 +60,8 @@
         <label><input id="preload" type="checkbox"> Preload the next paragraph</label>
         <label for="pause">Pause between paragraphs (seconds)</label>
         <input id="pause" type="number" min="0" max="10" step="0.1">
+        <label for="remembered">Previous answers to send with each question</label>
+        <input id="remembered" type="number" min="0" step="1">
       </div>
       <form id="settings">
         <label for="server">Address of the server that reads (TTS)</label>

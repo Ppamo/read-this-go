@@ -69,13 +69,16 @@ The extension reads the available voices from the server when the browser starts
 
 **Record**, in the side panel, pauses the reading and records a question of up to 30 seconds, in Spanish or English. **Finish** sends it to the STT server, and the text appears in a box where it can be corrected. The question can also be written there. **Ask** sends it to the server that answers, and shows what the language model says. **Discard** cancels at any moment. After a recording, the reading goes on only when **Play** is pressed.
 
-Each question is separate: the model does not know the ones before it. These go with it:
+These go with each question:
 
 - **The paragraph** that was being read when the person began to speak or to write, even if the reading went on, or the last one if it stopped. The line **About** shows which one it is. With selected or pasted text, it is all of that text.
 - **The paragraphs before and after it**, if **Include the previous and next paragraphs** is on. Selected and pasted text has none.
 - **The address of the page**, which pasted text does not have. The server removes its parameters before the model sees it, and the model does not open the page.
+- **The last questions and their answers**, so that one question can follow from another. There are three unless **Previous answers to send with each question**, under **Settings**, says another number, from 0 to 20. They can be about other pages. If they add up to more than 20,000 characters, the oldest are left out. The extension keeps them in memory, also when the side panel closes, until the browser closes or **Forget** is pressed. Questions that failed or were discarded are not kept.
 
 Nothing is sent to the model until **Ask** is pressed.
+
+**Play**, next to the answer, reads it aloud at the same speed as the rest, with a voice for the language it is written in. If that is not clear, as in very short answers, it uses the language chosen for the questions. The reading pauses, and keeps its place until its own **Play** is pressed.
 
 Chrome does not ask for permission to use the microphone in a side panel. The first time, the extension opens a page in a tab to ask for it.
 
@@ -84,6 +87,8 @@ The microphone is on only while recording, and closing the panel turns it off. W
 | File in `extension/` | What it does |
 |---|---|
 | `question.js` | The buttons, the question and the answer |
+| `answer.js` | Shows the answer, and reads it aloud |
+| `history.js` | Keeps the last questions and answers |
 | `recorder.js` | Records, and converts to WAV, 16-bit PCM, 16,000 Hz, mono |
 | `stt.js` | Talks to the STT server, and lists the languages |
 | `llm.js` | Talks to the server that answers |
