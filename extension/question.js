@@ -1,23 +1,32 @@
+import { ask } from "./llm.js";
 import { MAX_SECONDS, Recorder } from "./recorder.js";
 import { announce, languages, transcribe } from "./stt.js";
 
 const $ = (id) => document.getElementById(id);
 
-/** The part of the side panel that turns speech into text. */
+/** The part of the side panel for questions, which can be spoken or written. */
 export class Question {
   #settings;
+  #current;
   #changed;
-  #state = "idle"; // or "opening" the microphone, "recording", "transcribing"
+  #state = "idle"; // or "opening" the microphone, "recording", "transcribing", "asking"
   #recorder = null;
   #controller = null; // of what is in progress, to discard it
   #clock;
+  // What the question is about is fixed when the person begins to speak or to
+  // write it, because the reading can go on before they press Ask.
+  #context = null; // of the question in the box
+  #spokenContext = null; // of the one being recorded or transcribed
 
   /**
-   * `settings` has the address `sttServer` and the `language`. `changed` is
-   * called when the state changes, to pause and resume the reading.
+   * `settings` has the addresses `sttServer` and `answerServer`, the `language`,
+   * and whether to send the `neighbours`. `current` returns what was read last, or
+   * null: call contextChanged() when it changes. `changed` is called when the
+   * state changes, to pause and resume the reading.
    */
-  constructor(settings, changed) {
+  constructor(settings, current, changed) {
     this.#settings = settings;
+    this.#current = current;
     this.#changed = changed;
     $("language").replaceChildren(...languages.map(({ id, name }) => new Option(name, id)));
     $("language").value = settings.language;
@@ -27,8 +36,16 @@ export class Question {
     };
     $("record").onclick = () => (this.#state === "idle" ? this.#record() : this.#finish());
     $("discard").onclick = () => this.#discard();
-    $("copy").onclick = () => this.#copy();
-    $("question").oninput = () => this.#render();
+    $("neighbours").checked = settings.neighbours;
+    $("neighbours").onchange = ({ target }) => {
+      settings.neighbours = target.checked;
+      chrome.storage.local.set({ neighbours: target.checked });
+    };
+    $("ask").onclick = () => this.#ask();
+    $("question").oninput = ({ target }) => {
+      this.#context = target.value.trim() ? this.#context ?? this.#current() : null;
+      this.#render();
+    };
     this.#render();
     this.#watchPermission();
   }
@@ -38,13 +55,18 @@ export class Question {
     return this.#state === "opening" || this.#state === "recording";
   }
 
-  /** Whether the servers should be left free for the question. */
+  /** Whether the TTS server should be left free, because the STT server runs on the same machine. */
   get busy() {
-    return this.#state !== "idle";
+    return this.listening || this.#state === "transcribing";
+  }
+
+  contextChanged() {
+    this.#render();
   }
 
   async #record() {
     const controller = (this.#controller = new AbortController());
+    this.#spokenContext = this.#current();
     this.#set("opening", "Opening the microphone…");
     try {
       if ((await microphonePermission()).state !== "granted") {
@@ -57,7 +79,7 @@ export class Question {
       if (controller.signal.aborted) return recorder.discard();
       this.#recorder = recorder;
       announce(this.#settings.sttServer, $("language").value);
-      this.#startClock();
+      this.#startClock("recording", (seconds) => `Recording… ${seconds} s of ${MAX_SECONDS}`);
       recorder.stopped.then(() => {
         if (this.#recorder === recorder) this.#finish(); // the microphone was unplugged
       });
@@ -67,12 +89,12 @@ export class Question {
     }
   }
 
-  #startClock() {
+  #startClock(state, message) {
     const start = performance.now();
     const tick = () => {
       const seconds = Math.floor((performance.now() - start) / 1000);
-      if (seconds >= MAX_SECONDS) this.#finish();
-      else this.#set("recording", `Recording… ${seconds} s of ${MAX_SECONDS}`);
+      if (state === "recording" && seconds >= MAX_SECONDS) this.#finish();
+      else this.#set(state, message(seconds));
     };
     this.#clock = setInterval(tick, 250);
     tick();
@@ -90,11 +112,36 @@ export class Question {
       if (signal.aborted) return;
       const text = await transcribe(this.#settings.sttServer, $("language").value, wav, signal);
       if (signal.aborted) return;
-      if (text) $("question").value = text;
-      this.#end(text ? "Check the text, and correct it if needed." : "No speech was heard.");
+      if (text) {
+        $("question").value = text;
+        this.#context = this.#spokenContext;
+      }
+      this.#end(text ? "Check the text, and press Ask." : "No speech was heard.");
     } catch (error) {
       if (!signal.aborted) this.#end(error.name === "EncodingError" ? "Nothing was recorded." : error.message, true);
     }
+  }
+
+  async #ask() {
+    const { signal } = (this.#controller = new AbortController());
+    this.#showAnswer("");
+    this.#startClock("asking", (seconds) => `Waiting for the answer… ${seconds} s`);
+    const { paragraph, previous, next, url } = this.#context ?? this.#current() ?? {};
+    const context = { paragraph, url, ...(this.#settings.neighbours && { previous, next }) };
+    try {
+      const { answer, complete } = await ask(this.#settings.answerServer, $("question").value.trim(), context, signal);
+      if (signal.aborted) return;
+      this.#showAnswer(answer);
+      this.#context = null; // the next question can be about something else
+      this.#end(complete ? "" : "The answer was too long, and it is cut.");
+    } catch (error) {
+      if (!signal.aborted) this.#end(error.message, true);
+    }
+  }
+
+  #showAnswer(text) {
+    $("answer").textContent = text;
+    $("answer-box").hidden = !text;
   }
 
   #discard() {
@@ -106,6 +153,7 @@ export class Question {
   #end(message, isError = false) {
     clearInterval(this.#clock);
     this.#recorder = null;
+    this.#spokenContext = null;
     this.#set("idle", message, isError);
   }
 
@@ -125,24 +173,32 @@ export class Question {
 
   #render() {
     $("record").textContent = this.#state === "recording" ? "Finish" : "Record";
-    $("record").disabled = this.#state === "opening" || this.#state === "transcribing";
+    const idle = this.#state === "idle";
+    $("record").disabled = !idle && this.#state !== "recording";
     $("record").classList.toggle("recording", this.#state === "recording");
-    $("discard").disabled = !this.busy;
-    $("language").disabled = this.busy;
-    $("copy").disabled = !$("question").value;
-  }
-
-  async #copy() {
-    await navigator.clipboard.writeText($("question").value);
-    this.#show("Copied.");
+    $("discard").disabled = idle;
+    $("language").disabled = !idle;
+    $("ask").disabled = !idle || !$("question").value.trim();
+    const context = this.#spokenContext ?? this.#context ?? this.#current();
+    $("about").textContent = `About: ${describe(context)}`;
+    $("neighbours").disabled = !context?.previous && !context?.next;
   }
 
   async #watchPermission() {
     const permission = await microphonePermission();
     permission.onchange = () => {
-      if (permission.state === "granted" && !this.busy) this.#show("The microphone is allowed. Press Record.");
+      if (permission.state === "granted" && this.#state === "idle") this.#show("The microphone is allowed. Press Record.");
     };
   }
+}
+
+/** Such as "Paragraph 2 of 9 · example.com". Selected and pasted text has no label. */
+function describe(context) {
+  if (!context) return "only the question, as nothing was read";
+  const { label, paragraph, url } = context;
+  const words = paragraph.trim().replace(/\s+/g, " ");
+  const host = url && new URL(url).host;
+  return [label ?? `“${words.length > 40 ? `${words.slice(0, 40)}…` : words}”`, host].filter(Boolean).join(" · ");
 }
 
 function microphonePermission() {

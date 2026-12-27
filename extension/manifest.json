@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Read-This",
-  "version": "2.0.0",
-  "description": "Reads web pages, and selected or pasted text, aloud, and turns spoken questions into text, using servers on the local network.",
+  "version": "2.1.0",
+  "description": "Reads web pages, and selected or pasted text, aloud, and answers questions about them, using servers on the local network.",
   "minimum_chrome_version": "116",
   "permissions": ["activeTab", "contextMenus", "scripting", "sidePanel", "storage"],
   "host_permissions": ["http://monet.ppamo/*"],

@@ -5,7 +5,7 @@ export const selection = {
   contexts: ["selection"],
 
   async request(info, tab) {
-    return { text: (await readSelection(info, tab)) || info.selectionText, tabId: tab.id };
+    return { text: (await readSelection(info, tab)) || info.selectionText, tabId: tab.id, url: tab.url };
   },
 
   async *read({ text }) {

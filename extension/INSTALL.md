@@ -4,7 +4,7 @@ The steps are the same in Chrome and Chromium, version 116 or later.
 
 ## Before you start
 
-Open <http://monet.ppamo:5002> in the browser. If the voice test page does not load, fix the network or the server first. To ask by voice, <http://monet.ppamo:5003> must open too.
+Open <http://monet.ppamo:5002> in the browser. If the voice test page does not load, fix the network or the server first. To ask by voice, <http://monet.ppamo:5003> must open too, and to get answers, <http://monet.ppamo:5004/ready> must say that it is ready.
 
 ## Install
 
@@ -19,8 +19,7 @@ Open <http://monet.ppamo:5002> in the browser. If the voice test page does not l
 - **Text on a page:** select it, right-click, and choose a voice under **Read This**.
 - **A page, from a paragraph to the end:** right-click on the paragraph and choose a voice under **Read from here in…**. The current paragraph is highlighted. **Next**, in the side panel, skips to the following one. **Back** starts the paragraph again, and a double click goes to the previous one.
 - **Any other text:** click the extension's icon, paste the text, and choose a voice.
-
-- **Ask by voice:** in the side panel, choose the language, press **Record**, speak, and press **Finish**. The text appears below, where you can correct and copy it. The reading pauses; press **Play** to go on. The first time, a tab opens to ask for the microphone: choose **Allow**, close it, and press **Record** again.
+- **Ask about what you hear:** in the side panel, choose the language, press **Record**, speak, and press **Finish**. The text appears below, where you can correct it, or write a question without recording. Press **Ask** to get the answer. The paragraph you were at goes with the question, and so do those around it unless you turn that off. Recording pauses the reading; press **Play** to go on. The first time, a tab opens to ask for the microphone: choose **Allow**, close it, and press **Record** again.
 
 **Stop**, or closing the side panel, ends the reading. The side panel closes by itself if you close the tab, or the window, that is being read.
 
@@ -40,6 +39,8 @@ Under **Settings**, in the side panel, you can change the pause between paragrap
 | No voices in the menu | Click the extension's icon to load them again, and check that the test page opens. |
 | "Cannot reach the TTS server" | Check the address under **Settings** in the side panel: `http://monet.ppamo:5002`. |
 | "Cannot reach the STT server" | Check that Listen-This is running on `monet`, and its address under **Settings**: `http://monet.ppamo:5003`. |
+| "Cannot reach the answer server" | Check that Answer-This is running on `monet`, and its address under **Settings**: `http://monet.ppamo:5004`. |
+| Any other error after **Ask** | Press **Save and test** under that address: it checks the key and the model of the server. |
 | The microphone is blocked | In the tab that **Record** opens, click the icon at the left of the address, allow the microphone, and reload it. |
 | "No microphone was found" | Connect one, and choose it in the sound settings of the system. |
 | "This page cannot be read" | Reload the page. Chrome protects some, such as its settings and the web store: there, copy the text and paste it into the side panel. |

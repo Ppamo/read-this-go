@@ -6,9 +6,10 @@ input[type=checkbox] { width: auto; margin: 0; vertical-align: middle; }
 textarea { resize: vertical; flex-shrink: 0; }
 button, select { font: inherit; min-height: 34px; padding: 4px 10px; }
 section { display: grid; gap: 6px; border-top: 1px solid color-mix(in srgb, currentColor 25%, transparent); padding-top: 10px; }
-h1, h2 { margin: 0; font-size: 1.3em; }
-h2 { font-size: 1em; }
-#copy { justify-self: start; }
+h1, h2, h3 { margin: 0; font-size: 1.3em; }
+h2, h3 { font-size: 1em; }
+#about { font-size: 0.9em; overflow-wrap: anywhere; }
+#answer { white-space: pre-wrap; overflow-wrap: anywhere; }
 .recording { background: #b00020; color: #fff; }
 .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 #voices button, .wide { flex: 1; }

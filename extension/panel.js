@@ -1,9 +1,10 @@
-import { DEFAULT_SERVER, DEFAULT_STT_SERVER } from "./config.js";
+import { DEFAULT_ANSWER_SERVER, DEFAULT_SERVER, DEFAULT_STT_SERVER } from "./config.js";
+import { checkServer as checkAnswerServer } from "./llm.js";
 import { modes } from "./modes/index.js";
 import { selection } from "./modes/selection.js";
 import { Player } from "./player.js";
 import { Question } from "./question.js";
-import { checkServer, languages } from "./stt.js";
+import { checkServer as checkSttServer, languages } from "./stt.js";
 import { hostPattern, parseServer, speechUrl } from "./tts.js";
 import { cachedVoices, refreshVoices, voiceLabel } from "./voices.js";
 
@@ -13,7 +14,9 @@ const MAX_SPEED = 4;
 const DEFAULT_SETTINGS = {
   server: DEFAULT_SERVER,
   sttServer: DEFAULT_STT_SERVER,
+  answerServer: DEFAULT_ANSWER_SERVER,
   language: languages[0].id, // of the questions
+  neighbours: true, // send them with the questions
   speed: 1,
   preload: true,
   pause: 0.6, // seconds between paragraphs, at any speed
@@ -25,8 +28,11 @@ const settings = await chrome.storage.local.get(DEFAULT_SETTINGS);
 const { id: windowId } = await chrome.windows.getCurrent();
 let voices = await cachedVoices();
 
-// What is being read: { segments, voice, tabId, segment, direction, heard }. Null when stopped.
+// What is being read: { segments, voice, tabId, url, segment, direction, heard }. Null when stopped.
 let reading = null;
+
+// What was read last, also after it stops, for the questions: { label, paragraph, previous, next, url }.
+let context = null;
 
 const audio = $("audio");
 // The browser's own controls can also start it.
@@ -50,7 +56,7 @@ const player = new Player(audio, {
 
 // The reading waits while the person speaks, and goes on only when they press
 // Play. The next paragraph is not preloaded until the question is ready.
-const question = new Question(settings, () => {
+const question = new Question(settings, () => context, () => {
   if (question.listening) audio.pause();
   if (question.busy) player.stopPreloading();
   else preloadNext();
@@ -60,7 +66,7 @@ const question = new Question(settings, () => {
 /** Reads what a mode finds, one segment after another. See modes/index.js. */
 function read(mode, data, voice) {
   stop();
-  reading = { segments: mode.read(data), voice, tabId: data.tabId, segment: null, heard: false };
+  reading = { segments: mode.read(data), voice, tabId: data.tabId, url: data.url, segment: null, heard: false };
   move("next");
 }
 
@@ -86,6 +92,9 @@ async function move(direction, startAt = 0) {
   if (result.done) return stop(current.heard ? "" : "There is no text to read.");
 
   current.segment = result.value;
+  const { label, text, previousText, nextText } = current.segment;
+  context = { label, paragraph: text, previous: previousText, next: nextText, url: current.url };
+  question.contextChanged();
   setSpeed();
   showStatus(startAt > performance.now() ? "Waiting…" : "Generating speech…");
   player.open(speechUrl(settings.server, current.voice, current.segment.text), startAt);
@@ -245,8 +254,12 @@ serverForm($("settings"), "server", async () => {
   return `Voices available: ${voices.length}.`;
 });
 serverForm($("stt-settings"), "sttServer", async (server) => {
-  await checkServer(server);
+  await checkSttServer(server);
   return "The server is ready.";
+});
+serverForm($("answer-settings"), "answerServer", async (server) => {
+  await checkAnswerServer(server);
+  return "The model can be used.";
 });
 
 chrome.storage.session.onChanged.addListener(({ request }) => handleRequest(request?.newValue));

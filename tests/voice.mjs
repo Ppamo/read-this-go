@@ -1,9 +1,9 @@
-// Tests the voice questions of the extension's side panel. Run it with Node 22 or later:
+// Tests the questions, spoken and written, in the extension's side panel. Run it with Node 22 or later:
 //
 //   node tests/voice.mjs [recording.wav]
 //
 // It opens the extension in a temporary Chrome (set CHROME to use another one),
-// whose microphone hears a tone, with fake TTS and STT servers. With a recording,
+// whose microphone hears a tone, with fake servers. With a recording,
 // it also makes the microphone hear it, and shows what the STT server of
 // extension/config.js understands. It exits with 1 if something fails.
 import assert from "node:assert/strict";
@@ -36,7 +36,7 @@ function wav(rate, samples) {
 
 const tone = (rate, seconds) => Array.from({ length: rate * seconds }, (_, i) => 8000 * Math.sin((i / rate) * 440 * 2 * Math.PI));
 
-/** Both servers in one. `server.answer` is the next reply to a recording. */
+/** The three servers in one. `answer` is the next reply to a recording, and `reply` to a question. */
 function startServer() {
   const speech = wav(22_050, tone(22_050, 20));
   const server = http.createServer(async (request, response) => {
@@ -62,9 +62,16 @@ function startServer() {
       if (server.answer) json(...server.answer);
       return; // else never
     }
+    if (url.pathname === "/ready") return json(...server.ready);
+    if (url.pathname === "/v1/ask") {
+      server.questions.push(JSON.parse(Buffer.concat(await request.toArray())));
+      response.on("close", () => (server.left ||= !response.writableEnded));
+      if (server.reply) json(...server.reply);
+      return; // else never
+    }
     response.setHeader("Content-Type", "text/html").end("<main><p>One.</p><p>Two.</p><p>Three.</p></main>");
   });
-  Object.assign(server, { speeches: [], prepared: [], recordings: [], left: false, answer: null });
+  Object.assign(server, { speeches: [], prepared: [], recordings: [], questions: [], left: false, answer: null, reply: null, ready: [200, {}] });
   return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(server)));
 }
 
@@ -113,7 +120,7 @@ async function testWithFakeServers() {
   const directory = mkdtempSync(path.join(tmpdir(), "read-this-tone-"));
   const microphone = path.join(directory, "tone.wav");
   writeFileSync(microphone, wav(48_000, tone(48_000, 5)));
-  const settings = { page: address, storage: { server: address, sttServer: address, pause: 0.1 } };
+  const settings = { page: address, storage: { server: address, sttServer: address, answerServer: address, pause: 0.1 } };
   try {
     await withPanel(microphone, settings, async ({ chrome, run, get, click, says, allowMicrophone }) => {
       const record = async (ms = 1200) => {
@@ -127,7 +134,7 @@ async function testWithFakeServers() {
         const tabs = (await chrome.tabs.query({})).filter((tab) => tab.windowId !== windowId);
         const tabId = Math.max(...tabs.map(({ id }) => id));
         await chrome.storage.session.set({ request: {
-          id: crypto.randomUUID(), windowId, mode: "page", voice: "test", data: { tabId, frameId: 0 },
+          id: crypto.randomUUID(), windowId, mode: "page", voice: "test", data: { tabId, frameId: 0, url: "https://example.com/story?id=1" },
         } });
       })()`);
 
@@ -234,6 +241,88 @@ async function testWithFakeServers() {
         await click("stop");
       });
 
+      const write = (text) => run(`{
+        const box = document.getElementById("question");
+        box.value = ${JSON.stringify(text)};
+        box.dispatchEvent(new Event("input"));
+      }`);
+      const url = "https://example.com/story?id=1";
+
+      await step("without a question, it cannot ask", async () => {
+        await write("  ");
+        assert.equal(await get("ask", "disabled"), true);
+        await write("a");
+        assert.equal(await get("ask", "disabled"), false);
+        await write("");
+      });
+
+      await step("a spoken question goes with the paragraph where it began, and those around it", async () => {
+        server.answer = [200, { text: "¿Qué es dos?" }];
+        server.reply = null;
+        await readPage();
+        await says("status", "Reading · Paragraph 1");
+        await click("next");
+        await says("status", "Reading · Paragraph 2");
+        await says("about", "About: Paragraph 2 of 3 · example.com");
+        await record();
+        await click("record");
+        await says("question-status", "press Ask");
+        await click("next"); // the reading goes on before asking
+        await says("status", "Paragraph 3");
+        await says("about", "Paragraph 2 of 3");
+        await click("ask");
+        await says("question-status", "Waiting for the answer");
+        assert.equal(await get("ask", "disabled"), true);
+        assert.equal(await get("record", "disabled"), true);
+        await waitFor("the question arrives", () => server.questions.length === 1);
+        assert.deepEqual(server.questions[0], { question: "¿Qué es dos?", paragraph: "Two.", previous: "One.", next: "Three.", url });
+      });
+
+      await step("discarding a question closes the connection, and keeps its text", async () => {
+        server.left = false;
+        await click("discard");
+        await waitFor("the client leaves", () => server.left);
+        await says("question-status", "Discarded");
+        assert.equal(await get("question", "value"), "¿Qué es dos?");
+      });
+
+      await step("it shows the server's error, and can ask the same again", async () => {
+        server.reply = [502, { error: "llm_unauthorized", message: "LiteLLM did not accept the key of this server" }];
+        await click("ask");
+        await says("question-status", "did not accept the key");
+        assert.equal(await get("answer-box", "hidden"), true);
+        server.reply = [200, { answer: "Es <b>dos</b>.\nY punto.", complete: true }];
+        await click("ask");
+        await says("answer", "Es <b>dos</b>.\nY punto."); // as text, not as HTML
+        assert.equal(await get("answer-box", "hidden"), false);
+        assert.equal(await get("question-status", "textContent"), "");
+        assert.equal(server.questions.at(-1).paragraph, "Two.");
+        await says("about", "Paragraph 3 of 3"); // for the next question
+      });
+
+      await step("a written question, after the reading stops, goes without neighbours if they are not wanted", async () => {
+        await click("stop");
+        await click("neighbours");
+        await write("¿Y tres?");
+        server.reply = [200, { answer: "Tres", complete: false }];
+        await click("ask");
+        await says("question-status", "it is cut");
+        assert.deepEqual(server.questions.at(-1), { question: "¿Y tres?", paragraph: "Three.", url });
+        assert.equal(await run(`chrome.storage.local.get("neighbours").then(({ neighbours }) => neighbours)`), false);
+        await click("neighbours");
+      });
+
+      await step("pasted text goes without address or neighbours", async () => {
+        await run(`document.getElementById("text").value = "Texto pegado."; document.querySelector("#voices button").click()`);
+        await says("about", "About: “Texto pegado.”");
+        assert.equal(await get("neighbours", "disabled"), true);
+        await write("¿Qué?");
+        await click("ask");
+        await says("question-status", "it is cut");
+        assert.deepEqual(server.questions.at(-1), { question: "¿Qué?", paragraph: "Texto pegado." });
+        await click("stop");
+      });
+
       await step("the longest recording ends by itself, within the limit", async () => {
         const before = server.recordings.length;
         await record(29_000);
@@ -254,12 +343,27 @@ async function testWithFakeServers() {
         assert.equal(await run(`chrome.storage.local.get("sttServer").then(({ sttServer }) => sttServer)`), address);
       });
 
-      await step("it says that the server cannot be reached", async () => {
+      await step("it saves and tests the address of the server that answers", async () => {
+        const save = () => run(`{
+          const form = document.getElementById("answer-settings");
+          form.querySelector("input").value = "${address}";
+          form.requestSubmit();
+        }`);
+        await save();
+        await says("answer-settings-status", "The model can be used.");
+        server.ready = [502, { error: "model_missing", message: "LiteLLM does not offer the model" }];
+        await save();
+        await says("answer-settings-status", "LiteLLM does not offer the model");
+      });
+
+      await step("it says that the servers cannot be reached", async () => {
         server.closeAllConnections();
         await new Promise((resolve) => server.close(resolve));
         await record();
         await click("record");
         await says("question-status", "Cannot reach the STT server");
+        await click("ask");
+        await says("question-status", "Cannot reach the answer server");
       });
     });
   } finally {

@@ -52,6 +52,7 @@
       scrollTo(range);
       return {
         text,
+        previousText: paragraphs.slice(0, index).findLast(({ range }) => !isGone(range))?.text,
         nextText: paragraphs.slice(index + 1).find(({ range }) => !isGone(range))?.text,
         label: `Paragraph ${index + 1} of ${paragraphs.length}`,
         hasNext: index < paragraphs.length - 1,

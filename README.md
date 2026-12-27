@@ -3,7 +3,7 @@
 Text-to-speech for the local network, in Spanish and English:
 
 - A Go server in Docker that runs [Piper](https://github.com/OHF-Voice/piper1-gpl) voices, at the top of the repository.
-- `extension/`: a Chrome and Chromium extension that reads web pages, and selected or pasted text, aloud. It also turns spoken questions into text, with the server of [listen-this-go](https://github.com/ppamo/listen-this-go).
+- `extension/`: a Chrome and Chromium extension that reads web pages, and selected or pasted text, aloud. It also answers questions about them, spoken or written, with the servers of [listen-this-go](https://github.com/ppamo/listen-this-go) and answer-this-go.
 
 There is no authentication: anyone on the network can use the server. Do not forward its port to the internet.
 
@@ -65,9 +65,17 @@ Chrome does not tell extensions which paragraph was right-clicked, so a small sc
 
 The extension reads the available voices from the server when the browser starts and when the side panel opens. If the server's address changes, set it under **Settings** in the side panel. To change the default for new installs, edit `extension/config.js` and `host_permissions` in `extension/manifest.json`.
 
-### Asking by voice
+### Asking
 
-**Record**, in the side panel, pauses the reading and records a question of up to 30 seconds, in Spanish or English. **Finish** sends it to the STT server, and the text appears in a box where it can be corrected and copied. **Discard** cancels it at any moment. The reading goes on only when **Play** is pressed. Nothing answers the questions yet.
+**Record**, in the side panel, pauses the reading and records a question of up to 30 seconds, in Spanish or English. **Finish** sends it to the STT server, and the text appears in a box where it can be corrected. The question can also be written there. **Ask** sends it to the server that answers, and shows what the language model says. **Discard** cancels at any moment. After a recording, the reading goes on only when **Play** is pressed.
+
+Each question is separate: the model does not know the ones before it. These go with it:
+
+- **The paragraph** that was being read when the person began to speak or to write, even if the reading went on, or the last one if it stopped. The line **About** shows which one it is. With selected or pasted text, it is all of that text.
+- **The paragraphs before and after it**, if **Include the previous and next paragraphs** is on. Selected and pasted text has none.
+- **The address of the page**, which pasted text does not have. The server removes its parameters before the model sees it, and the model does not open the page.
+
+Nothing is sent to the model until **Ask** is pressed.
 
 Chrome does not ask for permission to use the microphone in a side panel. The first time, the extension opens a page in a tab to ask for it.
 
@@ -75,12 +83,14 @@ The microphone is on only while recording, and closing the panel turns it off. W
 
 | File in `extension/` | What it does |
 |---|---|
-| `question.js` | The buttons and the text box |
+| `question.js` | The buttons, the question and the answer |
 | `recorder.js` | Records, and converts to WAV, 16-bit PCM, 16,000 Hz, mono |
 | `stt.js` | Talks to the STT server, and lists the languages |
+| `llm.js` | Talks to the server that answers |
+| `request.js` | What `stt.js` and `llm.js` share: time limits and errors |
 | `microphone.html` | Asks for permission |
 
-The reading works without the STT server. Its address is also under **Settings**, and the default is in `extension/config.js`.
+The reading works without the other two servers, and written questions do not need the STT server. Their addresses are also under **Settings**, and the defaults are in `extension/config.js`.
 
 If the server cannot be reached from a Mac, allow the browser under System Settings > Privacy & Security > Local Network.
 
@@ -102,7 +112,8 @@ export const title = {
   contexts: ["page"],
   // In the background, when the user picks the menu item.
   async request(info, tab) {
-    return { text: tab.title, tabId: tab.id }; // closing that tab closes the panel
+    // Closing that tab closes the panel. The address goes with the questions.
+    return { text: tab.title, tabId: tab.id, url: tab.url };
   },
   // In the side panel. Each `yield` waits until its text was read or skipped.
   async *read({ text }) {
@@ -111,9 +122,9 @@ export const title = {
 };
 ```
 
-If a segment also has `nextText`, the text of the one that follows, the panel can preload its audio. Then add the mode to the list in `extension/modes/index.js`, which documents the whole interface.
+If a segment also has `nextText`, the text of the one that follows, the panel can preload its audio. That text and `previousText` also go with the questions. Then add the mode to the list in `extension/modes/index.js`, which documents the whole interface.
 
-### Testing the voice questions
+### Testing the questions
 
 With Node 22 or later and Chrome installed:
 
@@ -121,7 +132,7 @@ With Node 22 or later and Chrome installed:
 node tests/voice.mjs
 ```
 
-It takes less than a minute, 30 seconds of which are the longest recording. It uses the real panel in a temporary, invisible Chrome, with a fake microphone and fake servers. To also try the real STT server, add a WAV file that the microphone will hear:
+It takes about a minute, 30 seconds of which are the longest recording. It uses the real panel in a temporary, invisible Chrome, with a fake microphone and fake servers. To also try the real STT server, add a WAV file that the microphone will hear:
 
 ```sh
 node tests/voice.mjs ../listen-this-go/testdata/es1.wav

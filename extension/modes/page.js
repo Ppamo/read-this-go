@@ -8,7 +8,7 @@ export const page = {
   contexts: ["page", "selection", "link", "image"],
 
   async request(info, tab) {
-    return { tabId: tab.id, frameId: info.frameId ?? 0 };
+    return { tabId: tab.id, frameId: info.frameId ?? 0, url: tab.url };
   },
 
   async *read({ tabId, frameId }) {

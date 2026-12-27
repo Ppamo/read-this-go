@@ -28,7 +28,7 @@
     <p id="status" role="status"></p>
 
     <section aria-labelledby="question-title">
-      <h2 id="question-title">Ask by voice</h2>
+      <h2 id="question-title">Ask</h2>
       <div class="row">
         <button id="record" class="wide">Record</button>
         <button id="discard">Discard</button>
@@ -36,8 +36,14 @@
       </div>
       <p id="question-status" role="status"></p>
       <label for="question">Question</label>
-      <textarea id="question" rows="3" placeholder="What you say appears here."></textarea>
-      <button id="copy">Copy</button>
+      <textarea id="question" rows="3" maxlength="2000" placeholder="Press Record and speak, or write here."></textarea>
+      <p id="about"></p>
+      <label><input id="neighbours" type="checkbox"> Include the previous and next paragraphs</label>
+      <button id="ask">Ask</button>
+      <div id="answer-box" role="region" aria-labelledby="answer-title" hidden>
+        <h3 id="answer-title">Answer</h3>
+        <div id="answer"></div>
+      </div>
     </section>
 
     <details>
@@ -58,6 +64,12 @@
         <input id="stt-server" required spellcheck="false" autocomplete="off">
         <button>Save and test</button>
         <p id="stt-settings-status" role="status"></p>
+      </form>
+      <form id="answer-settings">
+        <label for="answer-server">Address of the server that answers</label>
+        <input id="answer-server" required spellcheck="false" autocomplete="off">
+        <button>Save and test</button>
+        <p id="answer-settings-status" role="status"></p>
       </form>
     </details>
   </body>
